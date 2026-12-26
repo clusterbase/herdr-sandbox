@@ -1,3 +1,5 @@
+import { launchWithLogin } from "./login.mjs";
+import { startInShell } from "./agent-shell.mjs";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -6,22 +8,11 @@ import { join } from "node:path";
 // Only the fresh, standard coding-agents image runs this bootstrap. No credential
 // goes through the workspace, shell arguments, Herdr environment or scrollback.
 const bootstrap = String.raw`
-import os, signal, subprocess, sys, tempfile, termios, tty
+import subprocess, tempfile
 with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="codex-") as home:
     path = os.path.join(home, "auth.json")
-    old = termios.tcgetattr(0)
-    try:
-        tty.setraw(0)
-        signal.alarm(20)
-        os.write(1, b"READY\n")
-        data = sys.stdin.buffer.readline(32769)
-        signal.alarm(0)
-        if len(data) > 32768 or not data.endswith(b"\n"):
-            sys.exit(1)
-        with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
-            f.write(data)
-    finally:
-        termios.tcsetattr(0, termios.TCSANOW, old)
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+        f.write(data)
     os.environ["CODEX_HOME"] = home
     sys.exit(subprocess.call(["codex", *sys.argv[1:]]))
 `;
@@ -66,42 +57,27 @@ async function readSession(file) {
   }
 }
 
-export async function startWithSession(box, options, args) {
+function localLogin() {
   const home = process.env.CODEX_HOME || join(homedir(), ".codex");
-  const data = await readSession(join(home, "auth.json")).catch(
-    () => undefined,
-  );
-  if (!data) {
-    console.log("No usable file-based ChatGPT login. Starting device sign-in.");
-    return;
-  }
+  return readSession(join(home, "auth.json")).catch(() => undefined);
+}
 
-  // Use one iterator across the private handshake and the interactive bridge.
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
-  let terminal;
-  try {
-    terminal = await box.terminals.start("/usr/bin/python3", {
-      ...options,
-      args: ["-I", "-c", bootstrap, ...args],
-      signal: controller.signal,
-    });
-    const events = terminal[Symbol.asyncIterator]();
-    let ready = "";
-    while (ready !== "READY\n") {
-      const { value } = await events.next();
-      if (value?.type !== "output") throw new Error("Login setup failed.");
-      ready += Buffer.from(value.data).toString();
-      if (!"READY\n".startsWith(ready))
-        throw new Error("Unexpected login prompt.");
-    }
-    await terminal.write(data);
-    return { ...terminal, [Symbol.asyncIterator]: () => events };
-  } catch {
-    terminal?.detach();
-    throw new Error("Login setup failed.");
-  } finally {
-    clearTimeout(timer);
-    data.fill(0);
+export async function hasCodexLogin() {
+  const data = await localLogin();
+  data?.fill(0);
+  return !!data;
+}
+
+export async function startCodex(box, options, { model, effort }, share) {
+  const args = ["--dangerously-bypass-approvals-and-sandbox"];
+  if (model) args.push("--model", model);
+  if (effort) args.push("-c", 'model_reasoning_effort="' + effort + '"');
+
+  if (share) {
+    const data = await localLogin();
+    if (data)
+      return launchWithLogin(box, options, "Codex", bootstrap, args, data);
+    console.log("No usable file-based ChatGPT login. Starting device sign-in.");
   }
+  return startInShell(box, options, "Codex", "codex", args);
 }

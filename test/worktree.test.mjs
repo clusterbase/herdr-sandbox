@@ -1,3 +1,4 @@
+import { configure } from "../src/launcher.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -12,9 +13,9 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gitRoot, snapshot, upload, pull } from "./worktree.mjs";
-import { finish } from "./session.mjs";
-import { history } from "./history.mjs";
+import { gitRoot, snapshot, upload, pull } from "../src/worktree.mjs";
+import { finish } from "../src/session.mjs";
+import { history } from "../src/history.mjs";
 
 function git(cwd, ...args) {
   return execFileSync(
@@ -91,7 +92,7 @@ test("exit menu supports cancellation and incremental pulls without touching the
   writeFileSync(join(project, "sample file"), "remote\n");
   await pull(box, f.source, async () => undefined);
   assert.equal(existsSync(join(root, "new")), false);
-  const answers = ["pull", "apply", "leave"];
+  const answers = ["pull", "apply", "back", "leave"];
   await finish(f, async () => answers.shift(), saved);
   assert.equal(answers.length, 0);
   assert.deepEqual(readFileSync(join(root, "new")), binary);
@@ -121,4 +122,65 @@ test("remote credential paths and symlinks cannot be pulled", async (t) => {
   rmSync(join(project, ".env"));
   symlinkSync("../outside", join(project, "newlink"));
   await assert.rejects(pull(box, source, assert.fail), /protected/);
+});
+
+test("new worktrees default to tracked edits, with review or empty workspace available", async (t) => {
+  const { root, paths } = await fixture(t);
+  const ui = {
+    root,
+    workspace: "repo",
+    review: async (_, files) => assert.deepEqual(files, paths),
+  };
+  const launch = (...answers) =>
+    configure(
+      "shell",
+      async (_, options) => {
+        const choice = answers.shift();
+        assert.ok(options.some((o) => o.value === choice));
+        return choice;
+      },
+      undefined,
+      ui,
+    );
+  assert.deepEqual((await launch("new")).files.paths, paths);
+  const empty = await launch("review", "empty", "new");
+  assert.deepEqual(
+    (await launch("empty", "tracked", "new")).files.paths,
+    paths,
+  );
+  assert.equal(empty.files, undefined);
+  assert.equal(empty.settings.copy, false);
+});
+
+test("launch screen shows the saved workspace mode before starting", async () => {
+  const result = await configure(
+    "shell",
+    async (_, options, { initial }) => {
+      assert.equal(initial, "new");
+      assert.equal(
+        options.find((o) => o.value === "empty").label,
+        "● Start from scratch",
+      );
+      assert.equal(
+        options.find((o) => o.value === "tracked").label,
+        "○ Copy current worktree",
+      );
+      assert.ok(
+        !options.some((o) => o.value === "review" || o.value === "configure"),
+      );
+      return "new";
+    },
+    undefined,
+    { root: "/fixture", workspace: "repo" },
+    { copy: false },
+  );
+  assert.equal(result.settings.copy, false);
+  assert.equal(result.files, undefined);
+});
+
+test("worktree discovery preserves whitespace in sibling directory names", async (t) => {
+  const { root } = await fixture(t);
+  const sibling = root + " ";
+  git(root, "init", "-q", sibling);
+  assert.equal(gitRoot(sibling), sibling);
 });

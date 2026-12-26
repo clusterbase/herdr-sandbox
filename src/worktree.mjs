@@ -45,10 +45,13 @@ function safe(path) {
       )
   );
 }
+// Remove only the final LF from Git paths. Whitespace can belong to the name.
 export function gitRoot(cwd) {
   if (!cwd) return;
   try {
-    return realpathSync(git(cwd, ["rev-parse", "--show-toplevel"]).trimEnd());
+    return realpathSync(
+      git(cwd, ["rev-parse", "--show-toplevel"]).slice(0, -1),
+    );
   } catch {
     return;
   }
@@ -57,7 +60,7 @@ function identity(root) {
   return {
     root,
     gitDir: realpathSync(
-      git(root, ["rev-parse", "--absolute-git-dir"]).trimEnd(),
+      git(root, ["rev-parse", "--absolute-git-dir"]).slice(0, -1),
     ),
     head: git(root, ["rev-parse", "HEAD"]).trim(),
     branch: git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).trim(),
@@ -179,6 +182,9 @@ async function downloadPatch(box, tree) {
         box,
         `
  cd project
+ if [ "$(id -u)" = 0 ] && [ "$(stat -c %U .)" = cluster-codex ]; then
+   git() { /usr/bin/setpriv --reuid cluster-codex --regid cluster-codex --init-groups --reset-env env GIT_INDEX_FILE="$GIT_INDEX_FILE" /usr/bin/git "$@"; }
+ fi
  export GIT_INDEX_FILE="$PWD/../$2.index"
  trap 'rm -f "$GIT_INDEX_FILE"' EXIT
  git read-tree HEAD
@@ -210,7 +216,7 @@ async function downloadPatch(box, tree) {
   }
 }
 
-export async function pull(box, source, choose) {
+export async function pull(box, source, choose, review) {
   const { root, tree } = source;
   const result = await downloadPatch(box, tree);
   if (!result) return "No changes to pull.";
@@ -240,7 +246,16 @@ export async function pull(box, source, choose) {
       throw new SyncError(
         "Patch contains protected paths, links or submodules. No changes applied.",
       );
-    console.log(changes.join("\n"));
+    if (review) {
+      if (
+        !(await review(
+          "Changes · additions / removals",
+          changes.map((s) => s.replaceAll("\t", "   ")),
+          "Continue to confirmation",
+        ))
+      )
+        return "Pull cancelled.";
+    } else console.log(changes.join("\n"));
     const confirm = await choose(
       `Apply ${paths.length} changed file(s) to ${root}?`,
       [

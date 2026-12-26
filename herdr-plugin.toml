@@ -12,34 +12,34 @@ command = ["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fu
 id = "open"
 title = "Clusterbase: Open Sandbox"
 contexts = ["workspace", "pane"]
-command = ["node", "open.mjs"]
+command = ["node", "src/action.mjs"]
 
 [[actions]]
 id = "codex"
 title = "Clusterbase: Codex"
 contexts = ["workspace", "pane"]
-command = ["node", "open.mjs"]
+command = ["node", "src/action.mjs"]
 
 [[actions]]
 id = "claude"
 title = "Clusterbase: Claude Code"
 contexts = ["workspace", "pane"]
-command = ["node", "open.mjs"]
+command = ["node", "src/action.mjs"]
 
 [[actions]]
 id = "shell"
 title = "Clusterbase: Shell"
 contexts = ["workspace", "pane"]
-command = ["node", "open.mjs"]
+command = ["node", "src/action.mjs"]
 
 [[actions]]
 id = "sessions"
 title = "Clusterbase: Resume session"
 contexts = ["workspace", "pane"]
-command = ["node", "open.mjs"]
+command = ["node", "src/action.mjs"]
 
 [[panes]]
 id = "terminal"
 title = "Clusterbase Sandbox"
 placement = "zoomed"
-command = ["node", "pane.mjs"]
+command = ["node", "src/pane.mjs"]

@@ -3,11 +3,14 @@ import { promisify } from "node:util";
 import { ChoiceError } from "./session.mjs";
 
 const execute = promisify(execFile);
+// The Sandbox SDK and lifecycle endpoints both target production.
+const productionEnv = () => ({ ...process.env, CCP_CONTEXT: "production" });
 
 async function readCcp(args, signal) {
   try {
     const { stdout } = await execute("ccp", args, {
       signal,
+      env: productionEnv(),
       timeout: 30_000,
       maxBuffer: 64 * 1024,
     });
@@ -40,7 +43,9 @@ async function currentOrg() {
   } catch {
     // Only display a fixed diagnostic for unexpected CLI output.
   }
-  throw new ChoiceError("Unexpected response from ccp org current. Update CCP.");
+  throw new ChoiceError(
+    "Unexpected response from ccp org current. Update CCP.",
+  );
 }
 
 export async function resolveOrg(confirm) {
@@ -53,7 +58,11 @@ export async function resolveOrg(confirm) {
     id = await currentOrg();
     if (id) return id;
   }
-  await setup(["org", "use"], "Choose and save a default organization", confirm);
+  await setup(
+    ["org", "use"],
+    "Choose and save a default organization",
+    confirm,
+  );
   id = await currentOrg();
   if (!id) throw new ChoiceError("Could not resolve your CCP organization.");
   return id;
@@ -64,8 +73,38 @@ async function setup(args, label, confirm) {
   if (!(await confirm(`${label} with ${command}? [Y/n] `)))
     throw new ChoiceError("Setup cancelled.");
   try {
-    execFileSync("ccp", args, { stdio: "inherit", timeout: 300_000 });
+    execFileSync("ccp", args, {
+      env: productionEnv(),
+      stdio: "inherit",
+      timeout: 300_000,
+    });
   } catch {
     throw new ChoiceError(`Could not finish ${command}. Retry in a terminal.`);
   }
+}
+
+export async function sandboxState(id, pause = false) {
+  if (!/^sbx_[a-zA-Z0-9_-]+$/.test(id))
+    throw new ChoiceError("Invalid Sandbox ID.");
+  const response = await fetch(
+    "https://api.clusterbase.dev/api/v1/sandboxes/" +
+      id +
+      (pause ? "/pause" : ""),
+    {
+      method: pause ? "POST" : "GET",
+      redirect: "error",
+      headers: { Authorization: "Bearer " + (await accessToken()) },
+      signal: AbortSignal.timeout(pause ? 120000 : 10000),
+    },
+  );
+  if (pause) {
+    if (response.status !== 204)
+      throw new ChoiceError(
+        "Pause was not confirmed. Check Resume session before retrying.",
+      );
+    return "paused";
+  }
+  if (!response.ok) return "unknown";
+  const record = await response.json();
+  return record.vm_status === "paused" ? "paused" : record.status;
 }

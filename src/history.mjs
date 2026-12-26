@@ -1,5 +1,6 @@
 import {
   mkdir,
+  stat,
   readFile,
   readdir,
   rename,
@@ -7,7 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join, basename } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 export function workspaceLabel(context) {
   const { workspace_cwd, focused_pane_cwd } = JSON.parse(context || "{}");
@@ -30,9 +31,42 @@ export async function history(root, org, workspace) {
   }
   return {
     workspace,
-    async begin(action, settings) {
+    async preferences(root) {
+      // A new checkout at a recycled path must make its own login choice.
+      const key = createHash("sha256").update(root || workspace);
+      if (root) {
+        const info = await stat(join(root, ".git"), { bigint: true });
+        key.update([info.dev, info.ino, info.birthtimeNs].join(":"));
+      }
+      const prefix = "prefs-" + key.digest("hex") + "-";
+      const values = {};
+      for (const name of ["last", "codex", "claude", "shell"]) {
+        try {
+          values[name] = JSON.parse(
+            await readFile(join(dir, prefix + name), "utf8"),
+          );
+        } catch (err) {
+          if (err.code !== "ENOENT") throw err;
+        }
+      }
+      return {
+        values,
+        async save(action, settings) {
+          // Concurrent panes must never write back another harness's login choice.
+          await write(prefix + action, settings);
+          await write(prefix + "last", action);
+        },
+      };
+    },
+    async begin(action, settings, root) {
       const key = randomUUID();
-      await write(key, { action, workspace, settings, created: Date.now() });
+      await write(key, {
+        action,
+        workspace,
+        settings,
+        root,
+        created: Date.now(),
+      });
       return key;
     },
     async saveSource(key, source) {
