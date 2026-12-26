@@ -4,57 +4,112 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { selectTerminal } from "./session.mjs";
 
-test("new requires explicit selection, records a unique key and waits before launching Claude", async () => {
+import { history, workspaceLabel } from "./history.mjs";
+import { mkdtemp, rm } from "node:fs/promises";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+async function fixture(t) {
+  const root = await mkdtemp(join(tmpdir(), "herdr-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const saved = await history(root, "org", "infra");
   const calls = [];
   const box = {
-    id: "sbx",
-    commands: { run: async () => ({ exitCode: 0 }) },
-    async waitUntilRunning() {
-      calls.push("wait");
+    initial: { status: "running" },
+    waitUntilRunning: async () => calls.push("wait"),
+    delete: async () => {
+      calls.push("delete");
+      return { status: "deleted" };
     },
     terminals: {
-      start(program, options) {
-        calls.push([program, options.cwd]);
-      },
+      list: async () => ["tty"],
+      start: async (program) => calls.push(program),
+      attach: async (id) => calls.push("attach " + id),
+      terminate: async (id) => calls.push("kill " + id),
     },
   };
   const client = {
-    list: async () => [],
-    async create(options) {
-      calls.push(options);
+    create: async (opts) => {
+      calls.push(opts);
+      return box;
+    },
+    getByKey: async (key) => {
+      calls.push(key);
       return box;
     },
   };
-  await assert.rejects(selectTerminal(client, "claude", async () => "1", {}));
+  return {
+    root,
+    saved,
+    calls,
+    box,
+    client,
+    run: (action, ...answers) =>
+      selectTerminal(
+        client,
+        action,
+        async (title, options) => {
+          assert.ok(answers.length);
+          const answer = answers.shift();
+          if (answer) assert.ok(options.some((o) => o.value === answer));
+          return answer;
+        },
+        {},
+        undefined,
+        saved,
+      ),
+  };
+}
+
+test("cancel does nothing and new shells persist without listing the organization", async (t) => {
+  const { run, calls, saved, root } = await fixture(t);
+  await run("shell", undefined);
   assert.deepEqual(calls, []);
-  await selectTerminal(client, "claude", async () => "new", {}, "tools");
-  assert.equal(calls[0].ttlSeconds, 3600);
-  assert.ok(calls[0].idempotencyKey);
-  assert.deepEqual(calls[0].template, { name: "tools" });
-  assert.deepEqual(calls.slice(1), ["wait", ["claude", "/workspace"]]);
+  await run("shell", "new");
+  const [record] = await saved.entries();
+  assert.deepEqual(calls, [
+    {
+      template: { system: "development" },
+      ttlSeconds: 0,
+      idempotencyKey: record.key,
+    },
+    "wait",
+    "/bin/sh",
+  ]);
+  assert.deepEqual(await (await history(root, "other", "infra")).entries(), []);
+  assert.equal(workspaceLabel('{"workspace_cwd":"/home/me/infra"}'), "infra");
 });
 
-test("the session picker requires an explicit kill and never deletes the Sandbox", async () => {
-  const killed = [];
-  const client = {
-    list: async () => [
-      {
-        id: "sbx_test",
-        initial: { status: "running" },
-        terminals: {
-          list: async () => ["tty"],
-          terminate: async (id) => killed.push(id),
-        },
-      },
-    ],
-  };
-  const answers = ["1", "1", "cancel", "1", "1", "kill"];
-  const run = () =>
-    selectTerminal(client, "sessions", async () => answers.shift(), {});
-  await assert.rejects(run());
-  assert.deepEqual(killed, []);
-  await run();
-  assert.deepEqual(killed, ["tty"]);
+test("resume attaches by saved creation key and back never wakes or deletes", async (t) => {
+  const { run, calls, saved } = await fixture(t);
+  const key = await saved.begin("codex");
+  await run("sessions", key, undefined, undefined);
+  assert.deepEqual(calls, [key]);
+  await run("sessions", key, "resume");
+  assert.deepEqual(calls.slice(1), [key, "attach tty"]);
+});
+
+test("deletion needs confirmation and only removes the chosen record", async (t) => {
+  const { run, calls, saved } = await fixture(t);
+  const key = await saved.begin("codex");
+  const other = await saved.begin("shell");
+  await run("sessions", key, "delete", "back", undefined);
+  assert.deepEqual(calls, [key]);
+  await run("sessions", key, "delete", "delete");
+  assert.deepEqual(calls, [key, key, "delete"]);
+  assert.deepEqual(
+    (await saved.entries()).map((e) => e.key),
+    [other],
+  );
+});
+
+test("expired sandboxes disappear without waking them", async (t) => {
+  const { run, calls, saved, box } = await fixture(t);
+  const key = await saved.begin("shell");
+  box.initial.status = "deleted";
+  await run("sessions", key, "close");
+  assert.deepEqual(calls, [key]);
+  assert.deepEqual(await saved.entries(), []);
 });
 
 test("new terminals catch up after selection and coalesce resizes during a blocked write", async () => {
@@ -102,11 +157,46 @@ test("new terminals catch up after selection and coalesce resizes during a block
     },
   };
   const selected = await selectTerminal(
-    { list: async () => [sandbox] },
+    { create: async () => ({ ...sandbox, waitUntilRunning: async () => {} }) },
     "codex",
-    async () => "1",
+    async () => "new",
     { rows: 24, cols: 80 },
+    undefined,
+    { begin: async () => "key" },
   );
   assert.equal(await bridge(selected, false, input, output), 0);
   assert.deepEqual(writes, [100, 150]);
+});
+
+test("stopping a terminal requires confirmation and keeps the Sandbox", async (t) => {
+  const { run, calls, saved } = await fixture(t);
+  const key = await saved.begin("codex");
+  await run("sessions", key, "stop", "back", undefined);
+  assert.deepEqual(calls, [key]);
+  await run("sessions", key, "stop", "stop", undefined);
+  assert.deepEqual(calls, [key, key, "kill tty"]);
+  assert.equal((await saved.entries()).length, 1);
+});
+test("named templates have a disclosed deadline", async (t) => {
+  const { client, saved, calls } = await fixture(t);
+  await selectTerminal(
+    client,
+    "shell",
+    async (title) => {
+      assert.match(title, /24h/);
+      return "new";
+    },
+    {},
+    "custom",
+    saved,
+  );
+  assert.equal(calls[0].ttlSeconds, 86400);
+});
+test("definitive create rejection leaves no saved entry", async (t) => {
+  const { client, saved, run } = await fixture(t);
+  client.create = async () => {
+    throw Object.assign(new Error("denied"), { outcome: "rejected" });
+  };
+  await assert.rejects(run("shell", "new"), /denied/);
+  assert.deepEqual(await saved.entries(), []);
 });

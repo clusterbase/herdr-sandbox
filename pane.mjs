@@ -1,9 +1,11 @@
+import { select, isCancel } from "@clack/prompts";
+import { history, workspaceLabel } from "./history.mjs";
 import { AgentSetupError } from "./agents.mjs";
 import { createInterface } from "node:readline/promises";
 import { SandboxClient, SandboxError } from "@clusterbase/sdk";
 import { accessToken, resolveOrg } from "./ccp.mjs";
 import { bridge, dimensions } from "./bridge.mjs";
-import { selectTerminal, ChoiceError } from "./session.mjs";
+import { selectTerminal, ChoiceError, labels } from "./session.mjs";
 
 const action = process.env.CLUSTERBASE_TERMINAL_ACTION ?? "shell";
 async function run() {
@@ -22,27 +24,32 @@ async function run() {
   });
   const client = new SandboxClient({ organizationId, token: accessToken });
   try {
-    console.log("Clusterbase · production ·", action);
-    const picker = createInterface({
-      input: process.stdin,
-      output: process.stdout,
-    });
-    let terminal;
-    try {
-      terminal = await selectTerminal(
-        client,
-        action,
-        (text) => picker.question(text),
-        dimensions(process.stdout),
-        process.env.CLUSTERBASE_SANDBOX_TEMPLATE,
-      );
-    } finally {
-      picker.close();
-    }
-    if (!terminal) return 0;
+    const workspace = workspaceLabel(process.env.HERDR_PLUGIN_CONTEXT_JSON);
     console.log(
-      `Session ${terminal.id} · Ctrl+] detaches · Ctrl+C goes to the guest`,
+      "Clusterbase · production ·",
+      labels[action],
+      "·",
+      workspace,
+      "· Esc to cancel",
     );
+    const saved = await history(
+      process.env.HERDR_PLUGIN_STATE_DIR,
+      organizationId,
+      workspace,
+    );
+    const terminal = await selectTerminal(
+      client,
+      action,
+      async (message, options) => {
+        const result = await select({ message, options, withGuide: false });
+        return isCancel(result) ? undefined : result;
+      },
+      dimensions(process.stdout),
+      process.env.CLUSTERBASE_SANDBOX_TEMPLATE,
+      saved,
+    );
+    if (!terminal) return 0;
+    console.log("Ctrl+] detaches · Resume session to reconnect or delete");
     return await bridge(terminal, action === "sessions");
   } finally {
     client.close();

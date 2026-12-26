@@ -2,7 +2,7 @@ import { startWithSession } from "./codex.mjs";
 
 export class AgentSetupError extends Error {}
 
-export async function startAgent(box, agent, size, ask, fresh) {
+export async function startAgent(box, agent, size, share) {
   const options = { ...size, cwd: "/workspace" };
   const check = await box.commands.run("/bin/sh", [
     "-c",
@@ -16,13 +16,13 @@ export async function startAgent(box, agent, size, ask, fresh) {
     );
   if (check.exitCode !== 0) {
     throw new AgentSetupError(
-      `${agent} is missing in ${box.id}. Choose new with the default template for both CLIs.`,
+      `${agent} is missing. Choose the default image for both CLIs.`,
     );
   }
   if (agent === "claude") return box.terminals.start("claude", options);
 
-  if (fresh) {
-    const terminal = await startWithSession(box, options, ask);
+  if (share && agent === "codex") {
+    const terminal = await startWithSession(box, options);
     if (terminal) return terminal;
   }
   return box.terminals.start("/bin/sh", {

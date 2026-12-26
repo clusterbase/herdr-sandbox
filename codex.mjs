@@ -66,12 +66,7 @@ async function readSession(file) {
   }
 }
 
-export async function startWithSession(box, options, ask) {
-  const reply = await ask(
-    `Share your local Codex login with ${box.id}? Guest programs can use it until expiry.\n` +
-      "Type yes to share, or press Enter for device sign-in: ",
-  );
-  if (reply.trim().toLowerCase() !== "yes") return;
+export async function startWithSession(box, options) {
   const home = process.env.CODEX_HOME || join(homedir(), ".codex");
   const data = await readSession(join(home, "auth.json")).catch(
     () => undefined,
