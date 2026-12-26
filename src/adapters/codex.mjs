@@ -1,4 +1,4 @@
-import { workspaceTrust } from "./workspace-trust.mjs";
+import { guestCodexHome, workspaceTrust } from "./workspace-trust.mjs";
 import { receiveLogin, sendLogin } from "./login.mjs";
 import { startInShell } from "./agent-shell.mjs";
 import { createHash } from "node:crypto";
@@ -7,6 +7,7 @@ import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
+const renewalWindowMs = 60_000;
 const digest = (value) => createHash("sha256").update(value).digest("hex");
 
 // Only replace the exact login we installed. Exit before READY if the user
@@ -14,7 +15,7 @@ const digest = (value) => createHash("sha256").update(value).digest("hex");
 const install = String.raw`
 import hashlib, os, sys, tempfile
 from pathlib import Path
-home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+${guestCodexHome}
 if not home.is_absolute() or home.resolve() != home or Path("/workspace") in (home, *home.parents):
     sys.exit(1)
 home.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -63,7 +64,7 @@ async function readSession(file) {
     );
     if (
       !Number.isFinite(claims.exp) ||
-      claims.exp * 1000 <= Date.now() + 60_000
+      claims.exp * 1000 <= Date.now() + renewalWindowMs
     )
       return;
     const data = Buffer.from(
@@ -94,7 +95,7 @@ export async function hasCodexLogin() {
 
 // The transfer gets its own short-lived PTY, never the attached agent or shell.
 export async function syncCodexLogin(box, size, previous) {
-  if (previous && previous.expires > Date.now() + 60_000) return;
+  if (previous && previous.expires > Date.now() + renewalWindowMs) return;
   const login = await localLogin();
   if (!login) return;
   const { data, account, expires } = login;

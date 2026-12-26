@@ -21,12 +21,15 @@ ${agent === "codex" ? codex : claude}
 `;
 }
 
+export const guestCodexHome =
+  'home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")';
+
 const codex = String.raw`
 try:
     import tomllib
 except ImportError:
     raise SystemExit(0)
-home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+${guestCodexHome}
 path = home / "config.toml"
 text = path.read_text() if path.exists() else ""
 projects = tomllib.loads(text).get("projects", {})
