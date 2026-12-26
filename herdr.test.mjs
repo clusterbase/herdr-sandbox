@@ -8,6 +8,7 @@ test("new requires explicit selection, records a unique key and waits before lau
   const calls = [];
   const box = {
     id: "sbx",
+    commands: { run: async () => ({ exitCode: 0 }) },
     async waitUntilRunning() {
       calls.push("wait");
     },
@@ -89,6 +90,7 @@ test("new terminals catch up after selection and coalesce resizes during a block
     },
   };
   const sandbox = {
+    commands: { run: async () => ({ exitCode: 0 }) },
     id: "sbx",
     initial: { status: "running" },
     terminals: {

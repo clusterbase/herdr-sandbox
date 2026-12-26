@@ -1,3 +1,4 @@
+import { startAgent } from "./agents.mjs";
 import { randomUUID } from "node:crypto";
 
 export class ChoiceError extends Error {}
@@ -37,7 +38,9 @@ export async function selectTerminal(client, action, ask, size, template) {
     const idempotencyKey = randomUUID();
     console.log(`Creation key ${idempotencyKey}`);
     sandbox = await client.create({
-      template: template ? { name: template } : { system: "development" },
+      template: template
+        ? { name: template }
+        : { system: action === "shell" ? "development" : "coding-agents" },
       ttlSeconds: 3600,
       idempotencyKey,
     });
@@ -61,9 +64,11 @@ export async function selectTerminal(client, action, ask, size, template) {
     if (operation !== "") throw new ChoiceError("Selection cancelled.");
     return sandbox.terminals.attach(id);
   }
-  return sandbox.terminals.start(action === "shell" ? "/bin/sh" : action, {
+  if (action !== "shell")
+    return startAgent(sandbox, action, size, ask, index === -1 && !template);
+  return sandbox.terminals.start("/bin/sh", {
     ...size,
-    args: action === "shell" ? ["-i"] : [],
+    args: ["-i"],
     cwd: "/workspace",
   });
 }
