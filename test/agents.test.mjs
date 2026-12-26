@@ -77,6 +77,7 @@ function fixture({ stdout = "", missing = false, greeting = "READY\n" } = {}) {
           update: async () => {},
           entries: async () => [],
           preferences: async () => ({
+            checkoutId: "original",
             values: { [agent]: { copy: false } },
             save: async () => {},
           }),
@@ -333,7 +334,7 @@ test("Codex resume only updates expiring, opted-in logins for the same account",
   box.terminals.list = async () => ["shell"];
   box.terminals.attach = async (id) => ({ id });
   let updated;
-  const resume = async (share) =>
+  const resume = async (share, checkoutId = "original") =>
     selectTerminal(
       { getByKey: async () => box },
       "codex",
@@ -342,7 +343,7 @@ test("Codex resume only updates expiring, opted-in logins for the same account",
       undefined,
       {
         entries: async () => [{ ...entry, root: "/fixture" }],
-        preferences: async () => ({ values: { codex: { share } } }),
+        preferences: async () => ({ checkoutId, values: { codex: { share } } }),
         update: async (key, changes) => {
           assert.equal(key, entry.key);
           updated = changes.codexLogin;
@@ -353,6 +354,7 @@ test("Codex resume only updates expiring, opted-in logins for the same account",
   await resume(true);
   entry.codexLogin = { ...current, expires: 0 };
   await resume(false);
+  await resume(true, "replacement");
   assert.equal(f.writes.length, 1);
   const file = join(process.env.CODEX_HOME, "auth.json");
   await writeFile(

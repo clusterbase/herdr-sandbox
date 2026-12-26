@@ -32,16 +32,36 @@ except ImportError:
 ${guestCodexHome}
 path = home / "config.toml"
 text = path.read_text() if path.exists() else ""
-projects = tomllib.loads(text).get("projects", {})
-if "trust_level" not in projects.get(workspace, {}):
-    updated = text + '\n[projects."' + workspace + '"]\ntrust_level = "trusted"\n'
-    try:
-        tomllib.loads(updated)
-    except tomllib.TOMLDecodeError:
-        # An inline or pre-existing table cannot be reopened. Leave it intact.
-        pass
-    else:
-        save(path, updated)
+config = tomllib.loads(text)
+project = config.setdefault("projects", {}).setdefault(workspace, {})
+if "trust_level" not in project:
+    project["trust_level"] = "trusted"
+    setting = 'trust_level = "trusted"'
+    # Validate the entire candidate before writing. A header-like line could
+    # also appear in a comment or multiline string.
+    def candidates():
+        yield text + '\n[projects."' + workspace + '"]\n' + setting + '\n'
+        lines = text.splitlines(keepends=True)
+        for i, line in enumerate(lines):
+            if workspace not in line:
+                continue
+            if line.lstrip().startswith("["):
+                replacement = line.rstrip("\r\n") + "\n" + setting + "\n"
+            elif "{" in line:
+                head, tail = line.split("{", 1)
+                comma = "" if tail.lstrip().startswith("}") else ", "
+                replacement = head + "{" + setting + comma + tail
+            else:
+                continue
+            yield "".join(lines[:i] + [replacement] + lines[i + 1:])
+
+    for updated in candidates():
+        try:
+            if tomllib.loads(updated) == config:
+                save(path, updated)
+                break
+        except tomllib.TOMLDecodeError:
+            continue
 `;
 
 const claude = String.raw`

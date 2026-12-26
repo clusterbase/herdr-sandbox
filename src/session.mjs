@@ -81,7 +81,8 @@ export async function selectTerminal(
       const codexLogin = await syncCodexLogin(box, size);
       if (codexLogin) {
         entry.codexLogin = codexLogin;
-        await saved.update(key, { codexLogin });
+        entry.checkoutId = prefs.checkoutId;
+        await saved.update(key, { codexLogin, checkoutId: entry.checkoutId });
       }
     }
     ui.progress?.("Sandbox ready · starting " + labels[action] + "…");
@@ -205,6 +206,22 @@ export async function finish(session, choose, saved, ui = {}, detached = true) {
   }
 }
 
+async function renewLogin(entry, saved, box, size) {
+  if (entry.action !== "codex" || !entry.codexLogin || !entry.checkoutId)
+    return;
+  try {
+    const prefs = await saved.preferences(entry.root);
+    if (prefs.checkoutId !== entry.checkoutId || !prefs.values.codex?.share)
+      return;
+    const codexLogin = await syncCodexLogin(box, size, entry.codexLogin);
+    if (codexLogin) await saved.update(entry.key, { codexLogin });
+  } catch {
+    console.error(
+      "Could not renew Codex login. Reconnecting with guest credentials.",
+    );
+  }
+}
+
 async function resume(client, choose, size, saved, ui, direct) {
   for (;;) {
     const entries = direct ? [direct] : await saved.entries();
@@ -305,23 +322,13 @@ async function resume(client, choose, size, saved, ui, direct) {
     if (operation === "resume") {
       const id = await pick(ids, choose);
       if (ids.length && !id) continue;
-      if (entry.action === "codex" && entry.codexLogin) {
-        try {
-          const prefs = await saved.preferences(entry.root);
-          if (prefs.values.codex?.share) {
-            const codexLogin = await syncCodexLogin(
-              box,
-              size,
-              entry.codexLogin,
-            );
-            if (codexLogin) await saved.update(key, { codexLogin });
-          }
-        } catch {
-          console.error(
-            "Could not renew Codex login. Reconnecting with guest credentials.",
-          );
-        }
+      if (!id && entry.settings?.copy && !entry.source) {
+        await choose("Workspace upload incomplete. Start a new Sandbox.", [
+          { value: "back", label: "Back" },
+        ]);
+        continue;
       }
+      await renewLogin(entry, saved, box, size);
       ui.title?.(labels[entry.action]);
       return {
         ...session,

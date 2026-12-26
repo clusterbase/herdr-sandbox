@@ -250,6 +250,7 @@ test("login preferences are scoped to organization and worktree", async (t) => {
   await rename(join(repo, ".git"), join(repo, "old"));
   await mkdir(join(repo, ".git"));
   assert.deepEqual((await saved.preferences(repo)).values, {});
+  assert.notEqual((await saved.preferences(repo)).checkoutId, stale.checkoutId);
   assert.deepEqual(await saved.entries(), []);
 });
 test("exit suggests pause, detach suggests leave, neither deletes", async (t) => {
@@ -305,3 +306,11 @@ for (const status of ["not_found", "destroying", "deleted"]) {
     },
   );
 }
+
+test("an interrupted upload never starts an agent in the parent directory", async (t) => {
+  const { saved, box, run, calls } = await fixture(t);
+  const key = await saved.begin("codex", { copy: true }, "/repo");
+  box.terminals.list = async () => [];
+  await run("sessions", key, "resume", "back", undefined);
+  assert.deepEqual(calls, [key]);
+});
