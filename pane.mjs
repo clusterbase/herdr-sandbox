@@ -1,3 +1,4 @@
+import { AgentSetupError } from "./agents.mjs";
 import { createInterface } from "node:readline/promises";
 import { SandboxClient, SandboxError } from "@clusterbase/sdk";
 import { accessToken, resolveOrg } from "./ccp.mjs";
@@ -9,7 +10,10 @@ async function run() {
   if (!process.stdin.isTTY || !process.stdout.isTTY)
     throw new ChoiceError("Open the plugin in an interactive Herdr pane.");
   const organizationId = await resolveOrg(async (question) => {
-    const prompt = createInterface({ input: process.stdin, output: process.stdout });
+    const prompt = createInterface({
+      input: process.stdin,
+      output: process.stdout,
+    });
     try {
       return /^(y(es)?)?$/i.test((await prompt.question(question)).trim());
     } finally {
@@ -48,7 +52,9 @@ try {
   process.exitCode = await run();
 } catch (error) {
   console.error(
-    error instanceof ChoiceError || error instanceof SandboxError
+    error instanceof ChoiceError ||
+      error instanceof AgentSetupError ||
+      error instanceof SandboxError
       ? error.message
       : "Sandbox connection failed.",
   );
