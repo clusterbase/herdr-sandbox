@@ -44,6 +44,6 @@ export async function startAgent(
     );
   }
   if (agent === "claude") return startClaudeCode(box, options, settings, share);
-  if (agent === "codex") return startCodex(box, options, settings, share);
+  if (agent === "codex") return startCodex(box, options, settings);
   throw new AgentSetupError("Unknown harness.");
 }

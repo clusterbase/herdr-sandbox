@@ -1,3 +1,4 @@
+import { syncCodexLogin } from "./adapters/codex.mjs";
 import { startAgent } from "./agents.mjs";
 import { configure, labels, picker } from "./launcher.mjs";
 import { upload, pull, SyncError } from "./worktree.mjs";
@@ -74,7 +75,15 @@ export async function selectTerminal(
       );
       await upload(box, files.data);
       entry.source = files.source;
-      await saved.saveSource(key, entry.source);
+      await saved.update(key, { source: entry.source });
+    }
+    if (action === "codex" && share && !template) {
+      const codexLogin = await syncCodexLogin(box, size);
+      if (codexLogin) {
+        entry.codexLogin = codexLogin;
+        entry.checkoutId = prefs.checkoutId;
+        await saved.update(key, { codexLogin, checkoutId: entry.checkoutId });
+      }
     }
     ui.progress?.("Sandbox ready · starting " + labels[action] + "…");
     return {
@@ -143,7 +152,7 @@ async function pullChanges({ box, entry }, choose, saved, ui) {
     const previous = entry.source.tree;
     const message = await pull(box, entry.source, choose, ui.review);
     if (entry.source.tree !== previous)
-      await saved.saveSource(entry.key, entry.source);
+      await saved.update(entry.key, { source: entry.source });
     await choose(message, [{ value: "back", label: "Continue" }]);
   } catch (error) {
     if (!(error instanceof SyncError)) throw error;
@@ -194,6 +203,22 @@ export async function finish(session, choose, saved, ui = {}, detached = true) {
     } else if (operation === "delete") {
       if (await remove(session, choose, saved)) return;
     } else return;
+  }
+}
+
+async function renewLogin(entry, saved, box, size) {
+  if (entry.action !== "codex" || !entry.codexLogin || !entry.checkoutId)
+    return;
+  try {
+    const prefs = await saved.preferences(entry.root);
+    if (prefs.checkoutId !== entry.checkoutId || !prefs.values.codex?.share)
+      return;
+    const codexLogin = await syncCodexLogin(box, size, entry.codexLogin);
+    if (codexLogin) await saved.update(entry.key, { codexLogin });
+  } catch {
+    console.error(
+      "Could not renew Codex login. Reconnecting with guest credentials.",
+    );
   }
 }
 
@@ -297,6 +322,13 @@ async function resume(client, choose, size, saved, ui, direct) {
     if (operation === "resume") {
       const id = await pick(ids, choose);
       if (ids.length && !id) continue;
+      if (!id && entry.settings?.copy && !entry.source) {
+        await choose("Workspace upload incomplete. Start a new Sandbox.", [
+          { value: "back", label: "Back" },
+        ]);
+        continue;
+      }
+      await renewLogin(entry, saved, box, size);
       ui.title?.(labels[entry.action]);
       return {
         ...session,

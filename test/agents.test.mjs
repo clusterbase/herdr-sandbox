@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { selectTerminal } from "../src/session.mjs";
@@ -33,8 +33,16 @@ function fixture({ stdout = "", missing = false, greeting = "READY\n" } = {}) {
             writes.push(Buffer.from(data));
           },
           async *[Symbol.asyncIterator]() {
+            if (args[0] === "/bin/sh" && args[1].args[3] === "codex") {
+              yield output("visible");
+              return;
+            }
             yield output(greeting.slice(0, 2));
             yield output(greeting.slice(2));
+            if (args[0] === "/usr/bin/python3") {
+              yield { type: "exit", exitCode: 0 };
+              return;
+            }
             yield output("visible");
           },
         };
@@ -66,8 +74,10 @@ function fixture({ stdout = "", missing = false, greeting = "READY\n" } = {}) {
         template,
         {
           begin: async () => "key",
+          update: async () => {},
           entries: async () => [],
           preferences: async () => ({
+            checkoutId: "original",
             values: { [agent]: { copy: false } },
             save: async () => {},
           }),
@@ -194,7 +204,7 @@ test("Codex model and effort reach device and shared logins as arguments", async
     await f.launch("codex", answers, undefined, {
       model: async () => "custom-model",
     });
-    assert.deepEqual(f.starts[0][1].args.slice(-4), [
+    assert.deepEqual(f.starts.at(-1)[1].args.slice(-4), [
       "--model",
       "custom-model",
       "-c",
@@ -215,7 +225,11 @@ test("agent exit hands the same directory to a working shell until exit", async 
     const f = fixture();
     await f.launch(agent, ["new"]);
     const [[program, { args }]] = f.starts;
-    const result = spawnSync(program, args, {
+    // Map the guest mount to the disposable test directory.
+    const localArgs = args.map((arg) =>
+      arg.replaceAll('"/workspace"', JSON.stringify(dir)),
+    );
+    const result = spawnSync(program, localArgs, {
       cwd: dir,
       env: { HOME: dir, PATH: dir + ":/usr/bin:/bin" },
       input: "echo shell-ready\npwd\nexit 0\n",
@@ -228,6 +242,15 @@ test("agent exit hands the same directory to a working shell until exit", async 
       /agent-finished[\s\S]*status 7[\s\S]*shell-ready/,
     );
     assert.ok(result.stdout.includes(dir));
+    if (agent === "codex") {
+      const config = await readFile(join(dir, ".codex", "config.toml"), "utf8");
+      assert.ok(config.includes('[projects."' + dir + '"]'));
+    } else {
+      const config = JSON.parse(
+        await readFile(join(dir, ".claude.json"), "utf8"),
+      );
+      assert.equal(config.projects[dir].hasTrustDialogAccepted, true);
+    }
   }
 });
 
@@ -262,7 +285,7 @@ test("both login paths bypass approvals for the agent only", async (t) => {
     for (const action of ["local", "new"]) {
       const f = fixture();
       await f.launch(agent, [action]);
-      assert.equal(f.starts[0][1].args.at(-1), flag);
+      assert.equal(f.starts.at(-1)[1].args.at(-1), flag);
       assert.ok(!JSON.stringify(f.commands).includes(flag));
     }
   }
@@ -283,4 +306,88 @@ test("Claude launches its shell and agent under the image account when the PTY i
     "/bin/sh",
   ]);
   assert.equal(args.at(-1), "--dangerously-skip-permissions");
+});
+
+test("borrowed Codex credentials persist independently of the agent PTY", async (t) => {
+  await fakeLogin(t);
+  const f = fixture();
+  const { entry } = await f.launch("codex", ["local"]);
+  assert.equal(f.starts.length, 2);
+  assert.equal(f.starts[0][0], "/usr/bin/python3");
+  assert.equal(f.starts[1][1].args[3], "codex");
+  assert.doesNotMatch(
+    JSON.stringify(f.starts),
+    /TemporaryDirectory|\/dev\/shm/,
+  );
+  assert.match(entry.codexLogin.fingerprint, /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(
+    JSON.stringify(entry),
+    /fake-account|fake-id|never-send|access_token/,
+  );
+});
+
+test("Codex resume only updates expiring, opted-in logins for the same account", async (t) => {
+  const auth = await fakeLogin(t);
+  const f = fixture();
+  const { entry, box } = await f.launch("codex", ["local"]);
+  const current = entry.codexLogin;
+  box.terminals.list = async () => ["shell"];
+  box.terminals.attach = async (id) => ({ id });
+  let updated;
+  const resume = async (share, checkoutId = "original") =>
+    selectTerminal(
+      { getByKey: async () => box },
+      "codex",
+      async () => "resume",
+      size,
+      undefined,
+      {
+        entries: async () => [{ ...entry, root: "/fixture" }],
+        preferences: async () => ({ checkoutId, values: { codex: { share } } }),
+        update: async (key, changes) => {
+          assert.equal(key, entry.key);
+          updated = changes.codexLogin;
+        },
+      },
+      { root: "/fixture" },
+    );
+  await resume(true);
+  entry.codexLogin = { ...current, expires: 0 };
+  await resume(false);
+  await resume(true, "replacement");
+  assert.equal(f.writes.length, 1);
+  const file = join(process.env.CODEX_HOME, "auth.json");
+  await writeFile(
+    file,
+    JSON.stringify({
+      ...auth,
+      tokens: { ...auth.tokens, account_id: "another" },
+    }),
+  );
+  await resume(true);
+  assert.equal(f.writes.length, 1);
+  await writeFile(file, JSON.stringify(auth));
+  const result = await resume(true);
+  assert.equal(result.terminal.id, "shell");
+  assert.equal(f.writes.length, 2);
+  assert.equal(f.starts.at(-1)[1].args.at(-1), current.fingerprint);
+  assert.deepEqual(updated, current);
+});
+
+test("a missing or independently changed guest login stops transfer before any write", async (t) => {
+  await fakeLogin(t);
+  const f = fixture();
+  const { entry, box } = await f.launch("codex", ["local"]);
+  box.terminals.start = async () => ({
+    detach() {},
+    write: assert.fail,
+    async *[Symbol.asyncIterator]() {
+      yield { type: "exit", exitCode: 3 };
+    },
+  });
+  const { syncCodexLogin } = await import("../src/adapters/codex.mjs");
+  assert.equal(
+    await syncCodexLogin(box, size, { ...entry.codexLogin, expires: 0 }),
+    undefined,
+  );
 });

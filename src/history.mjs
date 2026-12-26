@@ -38,7 +38,8 @@ export async function history(root, org, workspace) {
         const info = await stat(join(root, ".git"), { bigint: true });
         key.update([info.dev, info.ino, info.birthtimeNs].join(":"));
       }
-      const prefix = "prefs-" + key.digest("hex") + "-";
+      const checkoutId = key.digest("hex");
+      const prefix = "prefs-" + checkoutId + "-";
       const values = {};
       for (const name of ["last", "codex", "claude", "shell"]) {
         try {
@@ -50,6 +51,7 @@ export async function history(root, org, workspace) {
         }
       }
       return {
+        checkoutId,
         values,
         async save(action, settings) {
           // Concurrent panes must never write back another harness's login choice.
@@ -69,9 +71,9 @@ export async function history(root, org, workspace) {
       });
       return key;
     },
-    async saveSource(key, source) {
+    async update(key, changes) {
       const record = JSON.parse(await readFile(join(dir, key), "utf8"));
-      await write(key, { ...record, source });
+      await write(key, { ...record, ...changes });
     },
     async entries() {
       const result = [];
