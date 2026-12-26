@@ -13,8 +13,6 @@ execFileSync(
     "clusterbase.sandbox",
     "--entrypoint",
     "terminal",
-    "--direction",
-    "right",
     "--focus",
     "--env",
     `CLUSTERBASE_TERMINAL_ACTION=${action}`,

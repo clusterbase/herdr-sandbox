@@ -17,7 +17,7 @@ The plugin asks CCP for your current organization and requests credentials on de
 
 ## Open a terminal
 
-Search for **Clusterbase** and choose **Shell**, **Codex**, **Claude Code** or **Resume session** in the Herdr action picker. When the action name is unique, you can also run `herdr plugin action invoke codex` from your workspace.
+Search for **Clusterbase** and choose **Shell**, **Codex**, **Claude Code** or **Resume session** in the Herdr action picker. Each action opens a new focused tab in the current workspace. When the action name is unique, you can also run `herdr plugin action invoke codex` from your workspace.
 
 Use the arrow keys and **Enter** to start a new Sandbox. **Esc** cancels. Launch never lists your organization's Sandboxes. Runtime is billed per second and paused storage is billed separately. Default Sandboxes have no expiry. Use **Resume session → Delete Sandbox and its files** to end the Sandbox. Closing a pane leaves it intact.
 
