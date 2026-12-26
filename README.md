@@ -19,7 +19,7 @@ The plugin asks CCP for your current organization and requests credentials on de
 
 Choose **Clusterbase → Open Sandbox** in Herdr or run `herdr plugin action invoke open --plugin clusterbase.sandbox`. The pane fills the current tab. Closing it returns you to the original pane.
 
-With a CCP build that includes the launcher, these work inside Herdr or in a standalone terminal with the plugin enabled.
+With CCP 0.1.115 or later, these work inside Herdr or in a standalone terminal with the plugin enabled.
 
 ```sh
 ccp sbx open
