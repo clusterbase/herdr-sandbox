@@ -52,7 +52,7 @@ function fixture({ missing = false, greeting = "READY\n" } = {}) {
     starts,
     writes,
     commands,
-    launch(agent, answers, template) {
+    launch(agent, answers, template, ui) {
       return selectTerminal(
         client,
         agent,
@@ -63,6 +63,7 @@ function fixture({ missing = false, greeting = "READY\n" } = {}) {
         size,
         template,
         { begin: async () => "key" },
+        ui,
       );
     },
   };
@@ -99,7 +100,7 @@ async function fakeLogin(t, expire = 3600) {
 test("fresh Codex requires consent and keeps credentials out of launch arguments", async (t) => {
   const session = await fakeLogin(t);
   const f = fixture();
-  const terminal = await f.launch("codex", ["share"]);
+  const { terminal } = await f.launch("codex", ["share"]);
   assert.deepEqual(f.creates, [{ system: "coding-agents" }]);
   assert.equal(f.writes.length, 1);
   const payload = JSON.parse(f.writes[0]);
@@ -157,5 +158,21 @@ test("a shared template with both tools needs no installation or local credentia
     assert.equal(f.commands.length, 1);
     assert.equal(f.starts.length, 1);
     assert.deepEqual(f.writes, []);
+  }
+});
+test("Codex model and effort reach device and shared logins as arguments", async (t) => {
+  await fakeLogin(t);
+  for (const choice of ["new", "share"]) {
+    const f = fixture();
+    const answers = ["model", "effort", "high", choice];
+    await f.launch("codex", answers, undefined, {
+      model: async () => "custom-model",
+    });
+    assert.deepEqual(f.starts[0][1].args.slice(-4), [
+      "--model",
+      "custom-model",
+      "-c",
+      'model_reasoning_effort="high"',
+    ]);
   }
 });

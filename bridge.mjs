@@ -86,7 +86,8 @@ export async function bridge(
     // Selection, provisioning and attachment may all outlast a pane resize.
     void resize();
     for await (const event of terminal) {
-      if (event.type === "exit") return event.exitCode;
+      if (event.type === "exit")
+        return { code: event.exitCode, interrupted: false };
       if (!output.write(event.data)) {
         try {
           await once(output, "drain", { signal: stopped.signal });
@@ -97,7 +98,7 @@ export async function bridge(
       }
     }
     if (failure) throw failure;
-    return code;
+    return { code, interrupted: code !== 0 };
   } finally {
     stopped.abort();
     input.off("data", send);

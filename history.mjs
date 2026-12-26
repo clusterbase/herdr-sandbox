@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 export function workspaceLabel(context) {
   const { workspace_cwd, focused_pane_cwd } = JSON.parse(context || "{}");
   return (
-    basename(workspace_cwd || focused_pane_cwd || "").replace(
+    basename(focused_pane_cwd || workspace_cwd || "").replace(
       /[\p{Cc}\p{Cf}]/gu,
       "",
     ) || "Herdr"
@@ -23,14 +23,21 @@ export function workspaceLabel(context) {
 export async function history(root, org, workspace) {
   const dir = join(root, Buffer.from(org).toString("base64url"));
   await mkdir(dir, { recursive: true, mode: 0o700 });
+  async function write(key, record) {
+    const temp = join(dir, randomUUID() + ".tmp");
+    await writeFile(temp, JSON.stringify(record), { mode: 0o600 });
+    await rename(temp, join(dir, key));
+  }
   return {
-    async begin(action) {
+    workspace,
+    async begin(action, settings) {
       const key = randomUUID();
-      const record = { action, workspace, created: Date.now() };
-      const temp = join(dir, key + ".tmp");
-      await writeFile(temp, JSON.stringify(record), { mode: 0o600 });
-      await rename(temp, join(dir, key));
+      await write(key, { action, workspace, settings, created: Date.now() });
       return key;
+    },
+    async saveSource(key, source) {
+      const record = JSON.parse(await readFile(join(dir, key), "utf8"));
+      await write(key, { ...record, source });
     },
     async entries() {
       const result = [];

@@ -1,11 +1,14 @@
-import { select, isCancel } from "@clack/prompts";
+import { select, isCancel, text } from "@clack/prompts";
 import { history, workspaceLabel } from "./history.mjs";
 import { AgentSetupError } from "./agents.mjs";
 import { createInterface } from "node:readline/promises";
 import { SandboxClient, SandboxError } from "@clusterbase/sdk";
 import { accessToken, resolveOrg } from "./ccp.mjs";
 import { bridge, dimensions } from "./bridge.mjs";
-import { selectTerminal, ChoiceError, labels } from "./session.mjs";
+import { labels } from "./launcher.mjs";
+import { gitRoot, SyncError } from "./worktree.mjs";
+import { spawnSync } from "node:child_process";
+import { selectTerminal, ChoiceError, finish } from "./session.mjs";
 
 const action = process.env.CLUSTERBASE_TERMINAL_ACTION ?? "shell";
 async function run() {
@@ -37,20 +40,56 @@ async function run() {
       organizationId,
       workspace,
     );
-    const terminal = await selectTerminal(
+    const context = JSON.parse(process.env.HERDR_PLUGIN_CONTEXT_JSON || "{}");
+    const choose = async (message, options) => {
+      const result = await select({ message, options, withGuide: false });
+      return isCancel(result) ? undefined : result;
+    };
+    const session = await selectTerminal(
       client,
       action,
-      async (message, options) => {
-        const result = await select({ message, options, withGuide: false });
-        return isCancel(result) ? undefined : result;
-      },
+      choose,
       dimensions(process.stdout),
       process.env.CLUSTERBASE_SANDBOX_TEMPLATE,
       saved,
+      {
+        root: gitRoot(context.focused_pane_cwd || context.workspace_cwd),
+        title(label) {
+          const id = process.env.HERDR_PANE_ID;
+          if (id)
+            spawnSync(
+              process.env.HERDR_BIN_PATH || "herdr",
+              ["pane", "rename", id, label + " · Clusterbase Sandbox"],
+              { timeout: 3000, stdio: "ignore" },
+            );
+        },
+        async model(initialValue) {
+          const answer = await text({
+            message: "Model name or default",
+            placeholder: "default",
+            initialValue,
+            validate: (value) =>
+              !value || /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(value || "")
+                ? undefined
+                : "Enter a model name or default",
+          });
+          if (!isCancel(answer))
+            return !answer || answer === "default" ? "" : answer;
+        },
+      },
     );
-    if (!terminal) return 0;
-    console.log("Ctrl+] detaches · Resume session to reconnect or delete");
-    return await bridge(terminal, action === "sessions");
+    if (!session) return 0;
+    console.log("Ctrl+] detaches and opens Sandbox options");
+    const { code, interrupted } = await bridge(
+      session.terminal,
+      session.attached,
+    );
+    if (process.stdin.isTTY && !process.stdin.readableEnded && !interrupted) {
+      if (code) console.log("Program exited with code " + code);
+      await finish(session, choose, saved);
+      return 0;
+    }
+    return code;
   } finally {
     client.close();
   }
@@ -59,7 +98,8 @@ try {
   process.exitCode = await run();
 } catch (error) {
   console.error(
-    error instanceof ChoiceError ||
+    error instanceof SyncError ||
+      error instanceof ChoiceError ||
       error instanceof AgentSetupError ||
       error instanceof SandboxError
       ? error.message
