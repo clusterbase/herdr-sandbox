@@ -45,15 +45,16 @@ if "trust_level" not in project:
         for i, line in enumerate(lines):
             if workspace not in line:
                 continue
+            before, after = "".join(lines[:i]), "".join(lines[i + 1:])
             if line.lstrip().startswith("["):
-                replacement = line.rstrip("\r\n") + "\n" + setting + "\n"
-            elif "{" in line:
-                head, tail = line.split("{", 1)
-                comma = "" if tail.lstrip().startswith("}") else ", "
-                replacement = head + "{" + setting + comma + tail
-            else:
+                yield before + line.rstrip("\r\n") + "\n" + setting + "\n" + after
                 continue
-            yield "".join(lines[:i] + [replacement] + lines[i + 1:])
+            for pos, char in enumerate(line, 1):
+                if char != "{":
+                    continue
+                tail = line[pos:]
+                comma = "" if tail.lstrip().startswith("}") else ", "
+                yield before + line[:pos] + setting + comma + tail + after
 
     for updated in candidates():
         try:

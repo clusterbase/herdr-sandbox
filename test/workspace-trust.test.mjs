@@ -97,6 +97,7 @@ test("existing guest trust decisions are preserved", async (t) => {
 });
 
 for (const table of [
+  'projects = { "/workspace" = { model = "custom" } }\n',
   '[projects."/workspace"] # configured\nmodel = "custom"\n',
   '[projects]\n"/workspace" = { model = "custom" }\n',
 ]) {
@@ -104,8 +105,9 @@ for (const table of [
     "Codex adds trust to existing project settings in " + table.split("\n")[0],
     async (t) => {
       const { path, launch } = await guest(t, "codex", "/workspace");
-      const prefix =
-        '# /workspace\n[projects."/other"]\ntrust_level = "untrusted"\n';
+      const prefix = table.startsWith("projects =")
+        ? "# nested\n"
+        : '# /workspace\n[projects."/other"]\ntrust_level = "untrusted"\n';
       await writeFile(path, prefix + table);
       const result = launch();
       assert.equal(result.status, 0, result.stderr);
