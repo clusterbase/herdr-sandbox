@@ -59,13 +59,10 @@ export async function configure(action, choose, template, ui, defaults = {}) {
   let configuring = false;
   for (;;) {
     const offer = canShare && settings.share === undefined;
-    const login = offer
-      ? "Local login available"
-      : share
-        ? "Local " + labels[action] + " login"
-        : action === "codex"
-          ? "Device sign-in"
-          : "Sign in inside Sandbox";
+    let login =
+      action === "codex" ? "Device sign-in" : "Sign in inside Sandbox";
+    if (offer) login = "Local login available";
+    if (share) login = "Local " + labels[action] + " login";
     const details = [
       ...(agent
         ? [

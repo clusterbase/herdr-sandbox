@@ -6,18 +6,6 @@ export function hasClaudeLogin() {
 }
 
 const bootstrap = String.raw`
-import os, signal, sys, termios, tty
-old = termios.tcgetattr(0)
-try:
-    tty.setraw(0)
-    signal.alarm(20)
-    os.write(1, b"READY\n")
-    data = sys.stdin.buffer.readline(32769)
-    signal.alarm(0)
-    if not data.endswith(b"\n") or len(data)>32768:
-        sys.exit(1)
-finally:
-    termios.tcsetattr(0, termios.TCSANOW, old)
 os.environ["CLAUDE_CODE_OAUTH_TOKEN"] = data[:-1].decode("ascii")
 os.execvp("claude", ["claude", *sys.argv[1:]])
 `;

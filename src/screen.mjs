@@ -4,9 +4,11 @@ import { styleText } from "node:util";
 
 const clean = (s) => s.replace(/[\p{Cc}\p{Cf}]/gu, " ");
 const dim = (s) => styleText("dim", s);
+const screenWidth = () =>
+  Math.min(78, Math.max(15, process.stdout.columns - 5));
 const clear = () => process.stdout.write("\x1b[H\x1b[2J");
 function frame(title, lines) {
-  const width = Math.min(78, Math.max(15, process.stdout.columns - 5));
+  const width = screenWidth();
   const pad = " ".repeat(
     Math.max(0, Math.floor((process.stdout.columns - width) / 2)),
   );
@@ -96,7 +98,7 @@ export function screen(workspace) {
       initialValue: initial,
       render() {
         if (this.state === "submit" || this.state === "cancel") return "";
-        const width = Math.min(78, Math.max(15, process.stdout.columns - 5));
+        const width = screenWidth();
         const rows = Math.max(1, process.stdout.rows - info.length - 10);
         const start = Math.max(0, this.cursor - rows + 1);
         const list = options.slice(start, start + rows).map((o, i) => {
@@ -156,7 +158,7 @@ export function screen(workspace) {
       if (!isCancel(value)) return !value || value === "default" ? "" : value;
     },
     async review(title, lines, done = "Back") {
-      const width = Math.min(78, Math.max(15, process.stdout.columns - 5));
+      const width = screenWidth();
       lines = lines.flatMap(
         (line) =>
           clean(line).match(new RegExp(".{1," + width + "}", "gu")) || [],
