@@ -69,9 +69,9 @@ export async function history(root, org, workspace) {
       });
       return key;
     },
-    async saveSource(key, source) {
+    async update(key, changes) {
       const record = JSON.parse(await readFile(join(dir, key), "utf8"));
-      await write(key, { ...record, source });
+      await write(key, { ...record, ...changes });
     },
     async entries() {
       const result = [];

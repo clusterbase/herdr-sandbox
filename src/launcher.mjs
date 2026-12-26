@@ -62,7 +62,11 @@ export async function configure(action, choose, template, ui, defaults = {}) {
     let login =
       action === "codex" ? "Device sign-in" : "Sign in inside Sandbox";
     if (offer) login = "Local login available";
-    if (share) login = "Local " + labels[action] + " login";
+    if (share)
+      login =
+        action === "codex"
+          ? "Local Codex login · saved in Sandbox"
+          : "Local Claude Code login";
     const details = [
       ...(agent
         ? [
@@ -70,7 +74,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
               (settings.model || "default") +
               (settings.effort ? " · " + settings.effort + " effort" : ""),
             "Login        " + login,
-            "Permissions  Skip approvals · full guest access",
+            "Permissions  Trust workspace · skip approvals",
           ]
         : []),
       ...(ui.root ? [] : ["Start from scratch · No project files uploaded"]),
@@ -120,7 +124,10 @@ export async function configure(action, choose, template, ui, defaults = {}) {
                 {
                   value: "local",
                   label: "Start with local login",
-                  hint: "Share token · remember for worktree",
+                  hint:
+                    action === "codex"
+                      ? "Save in Sandbox · renew on resume"
+                      : "Share token · remember for worktree",
                 },
               ]
             : []),
@@ -171,6 +178,9 @@ export async function configure(action, choose, template, ui, defaults = {}) {
         ],
         {
           details: [
+            ...(action === "codex"
+              ? ["Saved in the Sandbox and renewed on resume when available."]
+              : []),
             "Guest programs could use this credential until it expires.",
             "Only share with a trusted workspace.",
           ],

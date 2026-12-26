@@ -1,6 +1,6 @@
 import { startInShell } from "./agent-shell.mjs";
 
-const receiveLogin = String.raw`
+export const receiveLogin = String.raw`
 import os, signal, sys, termios, tty
 old = termios.tcgetattr(0)
 try:
@@ -35,16 +35,8 @@ export async function launchWithLogin(
       "/usr/bin/python3",
       ["-I", "-c", receiveLogin + bootstrap, ...args],
     );
-    const events = terminal[Symbol.asyncIterator]();
-    let ready = "";
-    while (ready !== "READY\n") {
-      const { value } = await events.next();
-      if (value?.type !== "output") throw new Error("Login setup failed.");
-      ready += Buffer.from(value.data).toString();
-      if (!"READY\n".startsWith(ready))
-        throw new Error("Unexpected login prompt.");
-    }
-    await terminal.write(data);
+    const events = await sendLogin(terminal, data);
+    if (!events) throw new Error("Login setup failed.");
     return { ...terminal, [Symbol.asyncIterator]: () => events };
   } catch {
     terminal?.detach();
@@ -53,4 +45,19 @@ export async function launchWithLogin(
     clearTimeout(timer);
     data.fill(0);
   }
+}
+
+export async function sendLogin(terminal, data) {
+  const events = terminal[Symbol.asyncIterator]();
+  let ready = "";
+  while (ready !== "READY\n") {
+    const { value } = await events.next();
+    if (!ready && value?.type === "exit" && value.exitCode === 3) return;
+    if (value?.type !== "output") throw new Error("Login setup failed.");
+    ready += Buffer.from(value.data).toString();
+    if (!"READY\n".startsWith(ready))
+      throw new Error("Login setup failed. Unexpected login prompt.");
+  }
+  await terminal.write(data);
+  return events;
 }

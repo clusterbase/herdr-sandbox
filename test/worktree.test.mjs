@@ -61,7 +61,7 @@ async function fixture(t) {
   const project = join(guest, "project");
   const saved = await history(dir, "org", "repo");
   const key = await saved.begin("shell");
-  await saved.saveSource(key, source);
+  await saved.update(key, { source });
   return {
     paths,
     source,

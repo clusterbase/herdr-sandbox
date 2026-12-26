@@ -1,20 +1,42 @@
-import { launchWithLogin } from "./login.mjs";
+import { workspaceTrust } from "./workspace-trust.mjs";
+import { receiveLogin, sendLogin } from "./login.mjs";
 import { startInShell } from "./agent-shell.mjs";
+import { createHash } from "node:crypto";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
-// Only the fresh, standard coding-agents image runs this bootstrap. No credential
-// goes through the workspace, shell arguments, Herdr environment or scrollback.
-const bootstrap = String.raw`
-import subprocess, tempfile
-with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="codex-") as home:
-    path = os.path.join(home, "auth.json")
-    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
-        f.write(data)
-    os.environ["CODEX_HOME"] = home
-    sys.exit(subprocess.call(["codex", *sys.argv[1:]]))
+const digest = (value) => createHash("sha256").update(value).digest("hex");
+
+// Only replace the exact login we installed. Exit before READY if the user
+// logged out, changed accounts or installed their own guest credentials.
+const install = String.raw`
+import hashlib, os, sys, tempfile
+from pathlib import Path
+home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+if not home.is_absolute() or home.resolve() != home or Path("/workspace") in (home, *home.parents):
+    sys.exit(1)
+home.mkdir(mode=0o700, parents=True, exist_ok=True)
+path = home / "auth.json"
+def unchanged():
+    if path.is_symlink():
+        return False
+    if not sys.argv[1]:
+        return not path.exists()
+    return (path.is_file() and path.stat().st_size <= 32768 and
+            hashlib.sha256(path.read_bytes()).hexdigest() == sys.argv[1])
+if not unchanged():
+    sys.exit(3)
+${receiveLogin}
+with tempfile.NamedTemporaryFile(dir=home, delete=False) as f:
+    f.write(data)
+try:
+    if not unchanged():
+        sys.exit(3)
+    os.replace(f.name, path)
+finally:
+    Path(f.name).unlink(missing_ok=True)
 `;
 
 async function readSession(file) {
@@ -51,7 +73,9 @@ async function readSession(file) {
         last_refresh: auth.last_refresh,
       }) + "\n",
     );
-    if (data.length <= 32768) return data;
+    if (data.length <= 32768)
+      return { data, account: digest(account_id), expires: claims.exp * 1000 };
+    data.fill(0);
   } finally {
     await handle.close();
   }
@@ -63,21 +87,48 @@ function localLogin() {
 }
 
 export async function hasCodexLogin() {
-  const data = await localLogin();
-  data?.fill(0);
-  return !!data;
+  const login = await localLogin();
+  login?.data.fill(0);
+  return !!login;
 }
 
-export async function startCodex(box, options, { model, effort }, share) {
+// The transfer gets its own short-lived PTY, never the attached agent or shell.
+export async function syncCodexLogin(box, size, previous) {
+  if (previous && previous.expires > Date.now() + 60_000) return;
+  const login = await localLogin();
+  if (!login) return;
+  const { data, account, expires } = login;
+  let terminal;
+  try {
+    if (
+      previous &&
+      (previous.account !== account || previous.expires >= expires)
+    )
+      return;
+    terminal = await box.terminals.start("/usr/bin/python3", {
+      ...size,
+      cwd: "/",
+      args: ["-I", "-c", install, previous?.fingerprint ?? ""],
+      signal: AbortSignal.timeout(15000),
+    });
+    const events = await sendLogin(terminal, data);
+    if (!events) return;
+    const { value } = await events.next();
+    if (value?.type === "exit" && value.exitCode === 3) return;
+    if (value?.type !== "exit" || value.exitCode !== 0)
+      throw new Error("Codex login write failed.");
+    return { account, expires, fingerprint: digest(data) };
+  } finally {
+    terminal?.detach();
+    data.fill(0);
+  }
+}
+
+export function startCodex(box, options, { model, effort }) {
+  const trust = workspaceTrust("codex", options.cwd);
   const args = ["--dangerously-bypass-approvals-and-sandbox"];
   if (model) args.push("--model", model);
   if (effort) args.push("-c", 'model_reasoning_effort="' + effort + '"');
 
-  if (share) {
-    const data = await localLogin();
-    if (data)
-      return launchWithLogin(box, options, "Codex", bootstrap, args, data);
-    console.log("No usable file-based ChatGPT login. Starting device sign-in.");
-  }
-  return startInShell(box, options, "Codex", "codex", args);
+  return startInShell(box, { ...options, trust }, "Codex", "codex", args);
 }

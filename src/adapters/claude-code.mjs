@@ -1,3 +1,4 @@
+import { workspaceTrust } from "./workspace-trust.mjs";
 import { startInShell } from "./agent-shell.mjs";
 import { launchWithLogin } from "./login.mjs";
 
@@ -11,12 +12,13 @@ os.execvp("claude", ["claude", *sys.argv[1:]])
 `;
 
 export function startClaudeCode(box, options, { model, effort }, share) {
+  const launch = { ...options, trust: workspaceTrust("claude", options.cwd) };
   const args = ["--dangerously-skip-permissions"];
   if (model) args.push("--model", model);
   if (effort) args.push("--effort", effort);
   if (share && hasClaudeLogin()) {
     const data = Buffer.from(process.env.CLAUDE_CODE_OAUTH_TOKEN + "\n");
-    return launchWithLogin(box, options, "Claude Code", bootstrap, args, data);
+    return launchWithLogin(box, launch, "Claude Code", bootstrap, args, data);
   }
-  return startInShell(box, options, "Claude Code", "claude", args);
+  return startInShell(box, launch, "Claude Code", "claude", args);
 }

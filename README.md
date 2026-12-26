@@ -34,7 +34,9 @@ Use **↑↓** to choose a harness, **←→** to select a model or effort cell 
 
 Review the workspace and sign-in method before starting. Production runtime is billed per second. Default Sandboxes auto-pause after 15 idle minutes and have no expiry. Paused storage is billed separately.
 
-**Sandbox agents skip command approvals by default.** The launcher passes `--dangerously-bypass-approvals-and-sandbox` to Codex and `--dangerously-skip-permissions` to Claude Code. This applies to new processes, including restarts. Attaching keeps the running process’s settings. Only launch trusted worktrees. Agents can execute commands and access guest credentials and network resources without asking. Sign-in, onboarding and workspace trust prompts are separate.
+**Sandbox agents skip command approvals by default.** The launcher passes `--dangerously-bypass-approvals-and-sandbox` to Codex and `--dangerously-skip-permissions` to Claude Code. This applies to new processes, including restarts. Attaching keeps the running process’s settings. Only launch trusted worktrees. Agents can execute commands and access guest credentials and network resources without asking. The launcher marks the selected guest directory as trusted for the chosen agent. This is `/workspace/project` for copied files or `/workspace` for a fresh start. Project settings and hooks may run automatically. Sign-in, onboarding and Claude’s bypass-mode warning can still appear.
+
+Trust is written in the guest account’s configuration. Explicit existing trust decisions are preserved. Custom images need Python 3.11+ for automatic trust.
 
 Claude Code and its follow-up shell run as `cluster-codex` on the default image. A custom image starting as root must provide that user and group and `/usr/bin/setpriv`.
 
@@ -54,7 +56,7 @@ description = "Open a Clusterbase Sandbox"
 
 On the launch screen, select **Copy current worktree** (the default) or **Start from scratch** for an empty `/workspace`. The filled circle marks your choice. **Review upload** shows the tracked files before you start. Login is a separate choice. Outside Git, the Sandbox starts empty. The snapshot captures the saved contents of tracked files, including staged and unstaged edits, when you review or start. The guest starts in `/workspace/project` with a new Git history. Local remotes, untracked files, ignored paths, symlinks, submodules and common credential paths are excluded. Review the list for secrets in other tracked files. Git is required locally and in the guest. Limits are 256 MiB of tracked content and a 64 MiB compressed bundle.
 
-Exiting Codex or Claude Code drops you into an interactive shell in the same Sandbox and directory. Run `codex` or `claude` to start another agent. A borrowed Codex login ends with the original agent, so a new Codex process may need to sign in.
+Exiting Codex or Claude Code drops you into an interactive shell in the same Sandbox and directory. Run `codex` or `claude` to start another agent. A borrowed Codex login stays available to subsequent Codex processes in the same Sandbox, including after pause and resume.
 
 Type `exit` or press **Ctrl+D** at the empty shell prompt to open the Sandbox menu. **Ctrl+]** opens the same menu by detaching from the agent or shell without stopping it.
 
@@ -67,11 +69,15 @@ Closing the pane directly skips the menu. Use **Resume session** to manage the S
 
 ## Agent sign-in
 
-For a new default coding Sandbox in a Git worktree, **Start with local login** appears when a usable file-based Codex ChatGPT login or a Claude Code `CLAUDE_CODE_OAUTH_TOKEN` is available. Choose **Start with guest sign-in** to keep credentials local. Change the remembered choice under **Configure → Login**. Existing Sandboxes and named templates never receive a new local credential.
+For a new default coding Sandbox in a Git worktree, **Start with local login** appears when a usable file-based Codex ChatGPT login or a Claude Code `CLAUDE_CODE_OAUTH_TOKEN` is available. Choose **Start with guest sign-in** to keep credentials local. Change the remembered choice under **Configure → Login**. Named templates and sessions started with guest sign-in never receive a local credential.
 
 Without a shared credential, Codex uses an existing guest login or starts device sign-in. Claude Code handles its own sign-in. The plugin does not read Claude’s keychain.
 
-Only share with a Sandbox you trust. The plugin sends the Claude OAuth token or the Codex access and identity tokens and account ID over the terminal connection with echo disabled. Guest programs with access to the same account can use these credentials. The temporary Codex home lives in guest shared memory outside the project. Detaching keeps it alive. It is removed on normal exit, but abrupt termination or VM snapshots can retain data. The local refresh token and API keys stay on the host. A borrowed session cannot renew itself. Use device sign-in for longer sessions.
+Only share with a Sandbox you trust. The plugin sends the Claude OAuth token or the Codex access and identity tokens and account ID over the terminal connection with echo disabled. Guest programs with access to the same account can use these credentials. Claude’s borrowed token is scoped to the agent process. Codex stores its login in the guest’s normal `~/.codex/auth.json` with owner-only permissions, outside the project. Pausing can preserve the credential in snapshots. The local refresh token and API keys stay on the host.
+
+On **Resume**, Herdr can replace an expired or nearly expired borrowed Codex login with a newer valid login for the same account from your local auth file. This requires sharing to still be enabled for the original checkout. It does not renew tokens with the provider or inject credentials into the attached terminal. Restart Codex if a running process has cached an old login. If no valid local login is available, use `codex login --device-auth` inside the Sandbox.
+
+Changing the launch preference does not erase existing guest credentials. Use `codex logout` in the guest to remove the login or delete the Sandbox. Herdr leaves a removed or replaced login alone. Older sessions that used a temporary login need a new Sandbox or a guest sign-in.
 
 **Ctrl+]** detaches and leaves the program running. **Ctrl+C** goes to the guest. **Resume session** lists only launches recorded since version 0.4 in this Herdr profile and CCP organization, by agent, workspace and start time. It saves the creation key in plugin state before launch for recovery. Older and unrelated Sandboxes remain accessible through CCP.
 
