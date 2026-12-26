@@ -17,23 +17,35 @@ The plugin asks CCP for your current organization and requests credentials on de
 
 ## Open a terminal
 
-Search for **Clusterbase** and choose **Shell**, **Codex**, **Claude Code** or **Resume session** in the Herdr action picker. Each action fills the current tab with a zoomed pane. Closing it returns you to the original pane. When the action name is unique, you can also run `herdr plugin action invoke codex` from your workspace.
+Choose **Clusterbase → Open Sandbox** in Herdr or run `herdr plugin action invoke open --plugin clusterbase.sandbox`. Pick **Codex**, **Claude Code**, **Shell** or **Resume session**. The selected harness appears in the pane title. The pane fills the current tab and closes back to your original pane. Direct actions such as `herdr plugin action invoke codex` skip the picker.
+
+Choose **Model** to enter a model name supported by your account or **Effort** to set low, medium or high. Both start at the CLI default. Restarting an agent through Resume session reuses those choices.
 
 Use the arrow keys and **Enter** to start a new Sandbox. **Esc** cancels. Launch never lists your organization's Sandboxes. Runtime is billed per second and paused storage is billed separately. Default Sandboxes have no expiry. Use **Resume session → Delete Sandbox and its files** to end the Sandbox. Closing a pane leaves it intact.
 
 Codex and Claude Code use the shared `coding-agents` image. Shell uses `development`. The optional `CLUSTERBASE_SANDBOX_TEMPLATE` override selects a named template with a 24-hour deadline and requires the CLI to be installed there.
 
-Programs run in `/workspace`. The workspace name is a label. Bring your project into the Sandbox separately.
-
-To bind Codex directly, add an unused shortcut in your Herdr configuration.
+To bind the picker, add an unused shortcut in your Herdr configuration.
 
 ```toml
 [[keys.command]]
 key = "prefix+shift+s"
 type = "plugin_action"
-command = "clusterbase.sandbox.codex"
-description = "Open Codex in a Clusterbase Sandbox"
+command = "clusterbase.sandbox.open"
+description = "Open a Clusterbase Sandbox"
 ```
+
+## Copy a worktree and pull changes
+
+A new Sandbox starts empty in `/workspace`. From a Git worktree choose **Copy tracked files**, review the file list and choose **Include snapshot on launch** before starting. The snapshot captures the saved contents of tracked files, including staged and unstaged edits, at selection time. The guest starts in `/workspace/project` with a new Git history. Local remotes, untracked files, ignored paths, symlinks, submodules and common credential paths are excluded. Review the list for secrets in other tracked files. Git is required locally and in the guest. Limits are 256 MiB of tracked content and a 64 MiB compressed bundle.
+
+When the program exits or you press **Ctrl+]**, choose an action.
+
+- **Leave running** keeps the Sandbox and is the default on Enter or Esc. Detaching keeps the program running too.
+- **Pull changes** appears for copied worktrees, including in Resume session. Review the file summary and confirm to apply a Git patch to the original worktree. This includes new non-ignored files, edits and deletions since the snapshot or last successful pull. The local index stays untouched. Check `git status` and `git diff` before committing. Pulling can wake a paused guest. A changed branch or HEAD, conflicts, protected paths or patches over 1 MiB block the pull. The Sandbox stays available.
+- **Delete Sandbox and its files** requires separate confirmation. Pull any work you want to keep first.
+
+Closing the pane directly skips the menu. Use **Resume session** to manage the Sandbox later.
 
 ## Agent sign-in
 

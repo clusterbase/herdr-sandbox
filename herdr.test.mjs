@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { bridge } from "./bridge.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { selectTerminal } from "./session.mjs";
+import { selectTerminal, finish } from "./session.mjs";
 
 import { history, workspaceLabel } from "./history.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -164,7 +164,10 @@ test("new terminals catch up after selection and coalesce resizes during a block
     undefined,
     { begin: async () => "key" },
   );
-  assert.equal(await bridge(selected, false, input, output), 0);
+  assert.deepEqual(await bridge(selected.terminal, false, input, output), {
+    code: 0,
+    interrupted: false,
+  });
   assert.deepEqual(writes, [100, 150]);
 });
 
@@ -199,4 +202,60 @@ test("definitive create rejection leaves no saved entry", async (t) => {
   };
   await assert.rejects(run("shell", "new"), /denied/);
   assert.deepEqual(await saved.entries(), []);
+});
+
+test("exit defaults to leaving the sandbox and deletion needs separate confirmation", async (t) => {
+  const { box, saved, calls } = await fixture(t);
+  const entry = { action: "shell", key: await saved.begin("shell") };
+  const session = { box, entry };
+  await finish(
+    session,
+    async (_, options) => {
+      assert.deepEqual(
+        options.map((o) => o.value),
+        ["leave", "delete"],
+      );
+      return undefined;
+    },
+    saved,
+  );
+  const answers = ["delete", "back", "leave", "delete", "delete"];
+  await finish(session, async () => answers.shift(), saved);
+  assert.deepEqual(calls, []);
+  await finish(session, async () => answers.shift(), saved);
+  assert.deepEqual(calls, ["delete"]);
+});
+test("harness picker labels the chosen agent and saves model and effort for resume", async (t) => {
+  const { box, saved, client } = await fixture(t);
+  const answers = ["claude", "model", "effort", "high", "new"];
+  const titles = [];
+  box.commands = { run: async () => ({ exitCode: 0 }) };
+  box.terminals.start = async (program, { args }) => ({ program, args });
+  const result = await selectTerminal(
+    client,
+    "open",
+    async () => answers.shift(),
+    {},
+    undefined,
+    saved,
+    { model: async () => "sonnet", title: (title) => titles.push(title) },
+  );
+  assert.deepEqual(titles, ["Claude Code"]);
+  assert.deepEqual(result.terminal, {
+    program: "claude",
+    args: ["--model", "sonnet", "--effort", "high"],
+  });
+  box.terminals.list = async () => [];
+  const replay = [result.entry.key, "resume"];
+  const resumed = await selectTerminal(
+    client,
+    "sessions",
+    async () => replay.shift(),
+    {},
+    undefined,
+    saved,
+    { title: (title) => titles.push(title) },
+  );
+  assert.deepEqual(resumed.terminal, result.terminal);
+  assert.deepEqual(titles, ["Claude Code", "Claude Code"]);
 });

@@ -23,7 +23,7 @@ with tempfile.TemporaryDirectory(dir="/dev/shm", prefix="codex-") as home:
     finally:
         termios.tcsetattr(0, termios.TCSANOW, old)
     os.environ["CODEX_HOME"] = home
-    sys.exit(subprocess.call(["codex"]))
+    sys.exit(subprocess.call(["codex", *sys.argv[1:]]))
 `;
 
 async function readSession(file) {
@@ -66,7 +66,7 @@ async function readSession(file) {
   }
 }
 
-export async function startWithSession(box, options) {
+export async function startWithSession(box, options, args) {
   const home = process.env.CODEX_HOME || join(homedir(), ".codex");
   const data = await readSession(join(home, "auth.json")).catch(
     () => undefined,
@@ -83,7 +83,7 @@ export async function startWithSession(box, options) {
   try {
     terminal = await box.terminals.start("/usr/bin/python3", {
       ...options,
-      args: ["-I", "-c", bootstrap],
+      args: ["-I", "-c", bootstrap, ...args],
       signal: controller.signal,
     });
     const events = terminal[Symbol.asyncIterator]();
