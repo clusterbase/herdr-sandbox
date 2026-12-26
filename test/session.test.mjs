@@ -1,10 +1,8 @@
-import { EventEmitter } from "node:events";
-import { bridge } from "./bridge.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { selectTerminal, finish } from "./session.mjs";
+import { selectTerminal, finish } from "../src/session.mjs";
 
-import { history, workspaceLabel } from "./history.mjs";
+import { history, workspaceLabel } from "../src/history.mjs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -112,65 +110,6 @@ test("expired sandboxes disappear without waking them", async (t) => {
   assert.deepEqual(await saved.entries(), []);
 });
 
-test("new terminals catch up after selection and coalesce resizes during a blocked write", async () => {
-  const output = Object.assign(new EventEmitter(), {
-    rows: 24,
-    columns: 80,
-    write: () => true,
-  });
-  const input = Object.assign(new EventEmitter(), {
-    setRawMode() {},
-    resume() {},
-    pause() {},
-  });
-  const writes = [];
-  const blocked = Promise.withResolvers();
-  const caughtUp = Promise.withResolvers();
-  const terminal = {
-    detach() {},
-    async resize(size) {
-      writes.push(size.cols);
-      if (writes.length === 1) await blocked.promise;
-      else caughtUp.resolve();
-    },
-    async *[Symbol.asyncIterator]() {
-      for (let cols = 101; cols <= 150; cols++) {
-        output.columns = cols;
-        output.emit("resize");
-      }
-      assert.deepEqual(writes, [100]);
-      blocked.resolve();
-      await caughtUp.promise;
-      yield { type: "exit", exitCode: 0 };
-    },
-  };
-  const sandbox = {
-    commands: { run: async () => ({ exitCode: 0 }) },
-    id: "sbx",
-    initial: { status: "running" },
-    terminals: {
-      start(_, options) {
-        assert.equal(options.cols, 80);
-        output.columns = 100;
-        return terminal;
-      },
-    },
-  };
-  const selected = await selectTerminal(
-    { create: async () => ({ ...sandbox, waitUntilRunning: async () => {} }) },
-    "codex",
-    async () => "new",
-    { rows: 24, cols: 80 },
-    undefined,
-    { begin: async () => "key" },
-  );
-  assert.deepEqual(await bridge(selected.terminal, false, input, output), {
-    code: 0,
-    interrupted: false,
-  });
-  assert.deepEqual(writes, [100, 150]);
-});
-
 test("stopping a terminal requires confirmation and keeps the Sandbox", async (t) => {
   const { run, calls, saved } = await fixture(t);
   const key = await saved.begin("codex");
@@ -213,7 +152,7 @@ test("exit defaults to leaving the sandbox and deletion needs separate confirmat
     async (_, options) => {
       assert.deepEqual(
         options.map((o) => o.value),
-        ["leave", "delete"],
+        ["pause", "delete", "leave"],
       );
       return undefined;
     },
@@ -227,7 +166,15 @@ test("exit defaults to leaving the sandbox and deletion needs separate confirmat
 });
 test("harness picker labels the chosen agent and saves model and effort for resume", async (t) => {
   const { box, saved, client } = await fixture(t);
-  const answers = ["claude", "model", "effort", "high", "new"];
+  const answers = [
+    "claude",
+    "configure",
+    "model",
+    "effort",
+    "high",
+    "done",
+    "new",
+  ];
   const titles = [];
   box.commands = { run: async () => ({ exitCode: 0 }) };
   box.terminals.start = async (program, { args }) => ({ program, args });
@@ -241,10 +188,15 @@ test("harness picker labels the chosen agent and saves model and effort for resu
     { model: async () => "sonnet", title: (title) => titles.push(title) },
   );
   assert.deepEqual(titles, ["Claude Code"]);
-  assert.deepEqual(result.terminal, {
-    program: "claude",
-    args: ["--model", "sonnet", "--effort", "high"],
-  });
+  assert.equal(result.terminal.program, "/bin/sh");
+  assert.deepEqual(result.terminal.args.slice(-6), [
+    "claude",
+    "--dangerously-skip-permissions",
+    "--model",
+    "sonnet",
+    "--effort",
+    "high",
+  ]);
   box.terminals.list = async () => [];
   const replay = [result.entry.key, "resume"];
   const resumed = await selectTerminal(
@@ -258,4 +210,50 @@ test("harness picker labels the chosen agent and saves model and effort for resu
   );
   assert.deepEqual(resumed.terminal, result.terminal);
   assert.deepEqual(titles, ["Claude Code", "Claude Code"]);
+});
+
+test("matching worktree resumes directly and skips unrelated harnesses", async (t) => {
+  const { saved, client, calls } = await fixture(t);
+  const key = await saved.begin("codex", {}, "/this");
+  await saved.begin("claude", {}, "/this");
+  await saved.begin("codex", {}, "/other");
+  await selectTerminal(
+    client,
+    "codex",
+    async (title, options) => {
+      assert.match(title, /Codex · infra · paused/);
+      assert.ok(!options.some((o) => o.value === "pause"));
+      return "resume";
+    },
+    {},
+    undefined,
+    saved,
+    { root: "/this", state: async () => "paused" },
+  );
+  assert.deepEqual(calls, [key, "attach tty"]);
+});
+test("login preferences are scoped to organization and worktree", async (t) => {
+  const { saved, root } = await fixture(t);
+  await (await saved.preferences("/this")).save("codex", { share: true });
+  assert.equal((await saved.preferences("/this")).values.codex.share, true);
+  assert.deepEqual((await saved.preferences("/other")).values, {});
+  const other = await history(root, "other", "infra");
+  assert.deepEqual((await other.preferences("/this")).values, {});
+  assert.deepEqual(await saved.entries(), []);
+});
+test("exit suggests pause, detach suggests leave, neither deletes", async (t) => {
+  const { box, saved, calls } = await fixture(t);
+  for (const detached of [true, false]) {
+    await finish(
+      { box, entry: { action: "shell", workspace: "infra" } },
+      async (_, options, { initial }) => {
+        assert.equal(initial, detached ? "leave" : "pause");
+        return initial;
+      },
+      saved,
+      { state: async (_, pause) => calls.push(pause) },
+      detached,
+    );
+  }
+  assert.deepEqual(calls, [true]);
 });

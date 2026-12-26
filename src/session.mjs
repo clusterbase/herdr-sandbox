@@ -1,5 +1,5 @@
 import { startAgent } from "./agents.mjs";
-import { configure, labels } from "./launcher.mjs";
+import { configure, labels, picker } from "./launcher.mjs";
 import { upload, pull, SyncError } from "./worktree.mjs";
 
 export class ChoiceError extends Error {}
@@ -24,23 +24,32 @@ export async function selectTerminal(
   ui = {},
 ) {
   validateAction(action);
-  if (action === "open") {
-    action = await choose(
-      "Choose a harness",
-      ["codex", "claude", "shell", "sessions"].map((value) => ({
-        value,
-        label: labels[value],
-      })),
+  const prefs = await saved.preferences?.(ui.root);
+  const values = prefs?.values || {};
+  ui.workspace = saved.workspace;
+  if (action === "sessions") return resume(client, choose, size, saved, ui);
+  if (ui.root) {
+    const matches = (await saved.entries()).filter(
+      (e) =>
+        (e.root ?? e.source?.root) === ui.root &&
+        (action === "open" || e.action === action),
     );
+    if (matches.length) {
+      const result = await resume(client, choose, size, saved, ui, matches);
+      if (result !== "new") return result;
+    }
+  }
+  if (action === "open") {
+    action = await picker(choose, ui, values);
     if (!action) return;
   }
   if (action === "sessions") return resume(client, choose, size, saved, ui);
   ui.title?.(labels[action]);
-  const config = await configure(action, choose, template, ui);
+  const config = await configure(action, choose, template, ui, values[action]);
   if (!config) return;
   const { settings, share, files } = config;
-  console.log("Starting " + labels[action] + "…");
-  const key = await saved.begin(action, settings);
+  ui.progress?.("Creating Sandbox…");
+  const key = await saved.begin(action, settings, ui.root);
   const entry = { action, settings, key, workspace: saved.workspace };
   let box;
   try {
@@ -58,12 +67,16 @@ export async function selectTerminal(
   }
   try {
     await box.waitUntilRunning();
+    await prefs?.save(action, settings);
     if (files) {
-      console.log("Copying worktree…");
+      ui.progress?.(
+        "Sandbox ready · copying " + files.paths.length + " files…",
+      );
       await upload(box, files.data);
       entry.source = files.source;
       await saved.saveSource(key, entry.source);
     }
+    ui.progress?.("Sandbox ready · starting " + labels[action] + "…");
     return {
       terminal: await startProgram(box, entry, size, share),
       box,
@@ -94,31 +107,47 @@ async function remove({ box, entry }, choose, saved) {
   return true;
 }
 
-function management(entry) {
+function management(entry, paused = false) {
   return [
     ...(entry.source
       ? [
           {
             value: "pull",
+            key: "p",
             label: "Pull changes",
             hint: "Review changes to " + entry.source.root,
           },
         ]
       : []),
-    { value: "delete", label: "Delete Sandbox and its files" },
+    ...(paused
+      ? []
+      : [
+          {
+            value: "pause",
+            key: "s",
+            label: "Pause Sandbox",
+            hint: "Preserve files and processes",
+          },
+        ]),
+    {
+      value: "delete",
+      key: "d",
+      label: "Delete Sandbox",
+      hint: "Permanently remove files",
+    },
   ];
 }
 
-async function pullChanges({ box, entry }, choose, saved) {
+async function pullChanges({ box, entry }, choose, saved, ui) {
   try {
     const previous = entry.source.tree;
-    const message = await pull(box, entry.source, choose);
+    const message = await pull(box, entry.source, choose, ui.review);
     if (entry.source.tree !== previous)
       await saved.saveSource(entry.key, entry.source);
-    console.log(message);
+    await choose(message, [{ value: "back", label: "Continue" }]);
   } catch (error) {
     if (!(error instanceof SyncError)) throw error;
-    console.log(error.message);
+    await choose(error.message, [{ value: "back", label: "Back" }]);
   }
 }
 
@@ -126,41 +155,69 @@ function title(entry) {
   return labels[entry.action] + " · " + entry.workspace;
 }
 
-export async function finish(session, choose, saved) {
-  const { entry } = session;
-  for (;;) {
-    const operation = await choose(title(entry) + " · Sandbox still running", [
-      {
-        value: "leave",
-        label: "Leave running",
-        hint: "Reconnect from Resume session",
-      },
-      ...management(entry),
+async function pause(box, choose, ui) {
+  ui.progress?.("Pausing Sandbox…");
+  try {
+    await ui.state(box.id, true);
+    return true;
+  } catch {
+    await choose("Pause unconfirmed. Check status before retrying.", [
+      { value: "back", label: "Back" },
     ]);
-    if (operation === "pull") await pullChanges(session, choose, saved);
-    else if (operation === "delete") {
+    return false;
+  }
+}
+
+export async function finish(session, choose, saved, ui = {}, detached = true) {
+  const { entry, box } = session;
+  for (;;) {
+    const operation = await choose(
+      title(entry) + " · Sandbox still running",
+      [
+        ...management(entry),
+        {
+          value: "leave",
+          key: "l",
+          label: "Leave running",
+          hint: "Reconnect from Resume session",
+        },
+      ],
+      {
+        initial: detached ? "leave" : "pause",
+        details: ["Paused storage is billed separately."],
+        footer: "↑↓ Move   Letter Jump   Enter Select   Esc Leave running",
+      },
+    );
+    if (operation === "pull") await pullChanges(session, choose, saved, ui);
+    else if (operation === "pause") {
+      if (await pause(box, choose, ui)) return;
+    } else if (operation === "delete") {
       if (await remove(session, choose, saved)) return;
     } else return;
   }
 }
 
-async function resume(client, choose, size, saved, ui) {
+async function resume(client, choose, size, saved, ui, matching) {
+  let direct = matching?.[0];
   for (;;) {
-    const entries = await saved.entries();
+    const entries = matching || (await saved.entries());
     if (!entries.length) {
+      if (matching) return "new";
       await choose(
         "No saved sessions here. Start Codex, Claude Code or Shell first.",
         [{ value: "close", label: "Close" }],
       );
       return;
     }
-    const key = await choose(
-      "Your Herdr Sandboxes",
-      entries.map((entry) => ({
-        value: entry.key,
-        label: title(entry) + " · " + new Date(entry.created).toLocaleString(),
-      })),
-    );
+    const key =
+      direct?.key ??
+      (await choose(
+        "Your Herdr Sandboxes",
+        entries.map((e) => ({
+          value: e.key,
+          label: title(e) + " · " + new Date(e.created).toLocaleString(),
+        })),
+      ));
     const entry = entries.find((e) => e.key === key);
     if (!entry) return;
     let box;
@@ -171,34 +228,58 @@ async function resume(client, choose, size, saved, ui) {
     }
     if (!box || box.initial.status === "deleted") {
       await saved.forget(key);
-      console.log("This Sandbox is gone.");
+      if (matching) {
+        matching.splice(matching.indexOf(entry), 1);
+        direct = matching[0];
+      }
       continue;
     }
     if (box.initial.status === "destroying") {
       await choose("Deletion in progress.", [{ value: "back", label: "Back" }]);
+      direct = undefined;
       continue;
     }
-    const operation = await choose(title(entry), [
+    const state = ui.state
+      ? await ui.state(box.id).catch(() => "unknown")
+      : box.initial.status;
+    const operation = await choose(title(entry) + " · " + state, [
       {
         value: "resume",
         label: "Resume",
         hint: "May wake the Sandbox and restart billing",
       },
-      {
-        value: "stop",
-        label: "Stop terminal",
-        hint: "Keeps files · may wake the Sandbox",
-      },
-      ...management(entry),
+      ...(matching ? [{ value: "new", label: "Start new Sandbox" }] : []),
+      ...(state === "paused"
+        ? []
+        : [
+            {
+              value: "stop",
+              label: "Stop terminal",
+              hint: "Keeps files · may wake the Sandbox",
+            },
+          ]),
+      ...management(entry, state === "paused"),
+      ...(matching ? [{ value: "other", label: "Other sessions" }] : []),
       { value: "back", label: "Back" },
     ]);
+    if (operation === "new") return "new";
+    if (operation === "other") {
+      matching = undefined;
+      direct = undefined;
+      continue;
+    }
+    if (operation === "pause") {
+      if (await pause(box, choose, ui)) return;
+      continue;
+    }
+    if (direct && (!operation || operation === "back")) return;
     const session = { box, entry };
     if (operation === "delete") {
       if (await remove(session, choose, saved)) return;
       continue;
     }
     if (operation === "pull") {
-      await pullChanges(session, choose, saved);
+      await pullChanges(session, choose, saved, ui);
       continue;
     }
     if (operation !== "resume" && operation !== "stop") continue;

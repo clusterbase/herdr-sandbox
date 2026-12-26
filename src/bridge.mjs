@@ -98,7 +98,7 @@ export async function bridge(
       }
     }
     if (failure) throw failure;
-    return { code, interrupted: code !== 0 };
+    return { code, interrupted: code !== 0, detached: true };
   } finally {
     stopped.abort();
     input.off("data", send);
@@ -108,9 +108,12 @@ export async function bridge(
     for (const signal of signals) process.off(signal, interrupt);
     terminal.detach();
     input.setRawMode(Boolean(raw));
-    // A detached full-screen application never sends its terminal reset.
+    // Leaving the alternate screen can restore the cursor above the shell's
+    // final output, even if the agent already returned to the main screen.
     output.write(
       "\x1b[?1l\x1b>\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[?1049l\x1b[?7h\x1b[0m\x1b[?25h",
     );
+    // Reset origin and scroll margins, then start the local menu on a clean screen.
+    output.write("\x1b[?6l\x1b[r\x1b[H\x1b[2J");
   }
 }

@@ -7,7 +7,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join, basename } from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 export function workspaceLabel(context) {
   const { workspace_cwd, focused_pane_cwd } = JSON.parse(context || "{}");
@@ -30,9 +30,33 @@ export async function history(root, org, workspace) {
   }
   return {
     workspace,
-    async begin(action, settings) {
+    async preferences(root) {
+      const path =
+        "prefs-" +
+        createHash("sha256")
+          .update(root || workspace)
+          .digest("hex");
+      let values = {};
+      try {
+        values = JSON.parse(await readFile(join(dir, path), "utf8"));
+      } catch (err) {
+        if (err.code !== "ENOENT") throw err;
+      }
+      return {
+        values,
+        save: async (action, settings) =>
+          write(path, { ...values, last: action, [action]: settings }),
+      };
+    },
+    async begin(action, settings, root) {
       const key = randomUUID();
-      await write(key, { action, workspace, settings, created: Date.now() });
+      await write(key, {
+        action,
+        workspace,
+        settings,
+        root,
+        created: Date.now(),
+      });
       return key;
     },
     async saveSource(key, source) {

@@ -1,11 +1,13 @@
-import { select, isCancel, text } from "@clack/prompts";
+import { screen } from "./screen.mjs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { history, workspaceLabel } from "./history.mjs";
 import { AgentSetupError } from "./agents.mjs";
 import { createInterface } from "node:readline/promises";
 import { SandboxClient, SandboxError } from "@clusterbase/sdk";
-import { accessToken, resolveOrg } from "./ccp.mjs";
+import { accessToken, resolveOrg, sandboxState } from "./ccp.mjs";
 import { bridge, dimensions } from "./bridge.mjs";
-import { labels } from "./launcher.mjs";
+
 import { gitRoot, SyncError } from "./worktree.mjs";
 import { spawnSync } from "node:child_process";
 import { selectTerminal, ChoiceError, finish } from "./session.mjs";
@@ -28,65 +30,56 @@ async function run() {
   const client = new SandboxClient({ organizationId, token: accessToken });
   try {
     const workspace = workspaceLabel(process.env.HERDR_PLUGIN_CONTEXT_JSON);
-    console.log(
-      "Clusterbase · production ·",
-      labels[action],
-      "·",
-      workspace,
-      "· Esc to cancel",
-    );
     const saved = await history(
-      process.env.HERDR_PLUGIN_STATE_DIR,
+      process.env.HERDR_PLUGIN_STATE_DIR ||
+        join(
+          process.env.XDG_STATE_HOME || join(homedir(), ".local", "state"),
+          "herdr",
+          "plugins",
+          "clusterbase.sandbox",
+        ),
       organizationId,
       workspace,
     );
     const context = JSON.parse(process.env.HERDR_PLUGIN_CONTEXT_JSON || "{}");
-    const choose = async (message, options) => {
-      const result = await select({ message, options, withGuide: false });
-      return isCancel(result) ? undefined : result;
+    const ui = {
+      ...screen(workspace),
+      state: sandboxState,
+      root: gitRoot(context.focused_pane_cwd || context.workspace_cwd),
+      title(label) {
+        const id = process.env.HERDR_PANE_ID;
+        if (id)
+          spawnSync(
+            process.env.HERDR_BIN_PATH || "herdr",
+            [
+              "pane",
+              "rename",
+              id,
+              label + " · " + workspace + " · Clusterbase Sandbox",
+            ],
+            { timeout: 3000, stdio: "ignore" },
+          );
+      },
     };
     const session = await selectTerminal(
       client,
       action,
-      choose,
+      ui.choose,
       dimensions(process.stdout),
       process.env.CLUSTERBASE_SANDBOX_TEMPLATE,
       saved,
-      {
-        root: gitRoot(context.focused_pane_cwd || context.workspace_cwd),
-        title(label) {
-          const id = process.env.HERDR_PANE_ID;
-          if (id)
-            spawnSync(
-              process.env.HERDR_BIN_PATH || "herdr",
-              ["pane", "rename", id, label + " · Clusterbase Sandbox"],
-              { timeout: 3000, stdio: "ignore" },
-            );
-        },
-        async model(initialValue) {
-          const answer = await text({
-            message: "Model name or default",
-            placeholder: "default",
-            initialValue,
-            validate: (value) =>
-              !value || /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/.test(value || "")
-                ? undefined
-                : "Enter a model name or default",
-          });
-          if (!isCancel(answer))
-            return !answer || answer === "default" ? "" : answer;
-        },
-      },
+      ui,
     );
     if (!session) return 0;
-    console.log("Ctrl+] detaches and opens Sandbox options");
-    const { code, interrupted } = await bridge(
+    process.stdout.write("\x1b[H\x1b[2J");
+    console.log("Ctrl+]  Detach and open Sandbox options");
+    const { code, interrupted, detached } = await bridge(
       session.terminal,
       session.attached,
     );
     if (process.stdin.isTTY && !process.stdin.readableEnded && !interrupted) {
       if (code) console.log("Program exited with code " + code);
-      await finish(session, choose, saved);
+      await finish(session, ui.choose, saved, ui, !!detached);
       return 0;
     }
     return code;

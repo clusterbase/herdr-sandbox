@@ -1,3 +1,5 @@
+import { launchWithLogin } from "./login.mjs";
+import { startInShell } from "./agent-shell.mjs";
 import { constants } from "node:fs";
 import { open } from "node:fs/promises";
 import { homedir } from "node:os";
@@ -66,7 +68,7 @@ async function readSession(file) {
   }
 }
 
-export async function startWithSession(box, options, args) {
+async function startWithSession(box, options, args) {
   const home = process.env.CODEX_HOME || join(homedir(), ".codex");
   const data = await readSession(join(home, "auth.json")).catch(
     () => undefined,
@@ -76,32 +78,26 @@ export async function startWithSession(box, options, args) {
     return;
   }
 
-  // Use one iterator across the private handshake and the interactive bridge.
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15_000);
-  let terminal;
-  try {
-    terminal = await box.terminals.start("/usr/bin/python3", {
-      ...options,
-      args: ["-I", "-c", bootstrap, ...args],
-      signal: controller.signal,
-    });
-    const events = terminal[Symbol.asyncIterator]();
-    let ready = "";
-    while (ready !== "READY\n") {
-      const { value } = await events.next();
-      if (value?.type !== "output") throw new Error("Login setup failed.");
-      ready += Buffer.from(value.data).toString();
-      if (!"READY\n".startsWith(ready))
-        throw new Error("Unexpected login prompt.");
-    }
-    await terminal.write(data);
-    return { ...terminal, [Symbol.asyncIterator]: () => events };
-  } catch {
-    terminal?.detach();
-    throw new Error("Login setup failed.");
-  } finally {
-    clearTimeout(timer);
-    data.fill(0);
+  return launchWithLogin(box, options, "Codex", bootstrap, args, data);
+}
+
+export async function hasCodexLogin() {
+  const home = process.env.CODEX_HOME || join(homedir(), ".codex");
+  const data = await readSession(join(home, "auth.json")).catch(
+    () => undefined,
+  );
+  data?.fill(0);
+  return !!data;
+}
+
+export async function startCodex(box, options, { model, effort }, share) {
+  const args = ["--dangerously-bypass-approvals-and-sandbox"];
+  if (model) args.push("--model", model);
+  if (effort) args.push("-c", 'model_reasoning_effort="' + effort + '"');
+
+  if (share) {
+    const terminal = await startWithSession(box, options, args);
+    if (terminal) return terminal;
   }
+  return startInShell(box, options, "Codex", "codex", args);
 }

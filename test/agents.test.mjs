@@ -1,14 +1,15 @@
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { selectTerminal } from "./session.mjs";
+import { selectTerminal } from "../src/session.mjs";
 
 const size = { rows: 24, cols: 80 };
 const output = (s) => ({ type: "output", data: Buffer.from(s) });
 
-function fixture({ missing = false, greeting = "READY\n" } = {}) {
+function fixture({ stdout = "", missing = false, greeting = "READY\n" } = {}) {
   const starts = [],
     writes = [],
     commands = [];
@@ -19,7 +20,7 @@ function fixture({ missing = false, greeting = "READY\n" } = {}) {
     commands: {
       async run(...args) {
         commands.push(args);
-        return { exitCode: missing && commands.length === 1 ? 1 : 0 };
+        return { stdout, exitCode: missing && commands.length === 1 ? 1 : 0 };
       },
     },
     terminals: {
@@ -56,14 +57,22 @@ function fixture({ missing = false, greeting = "READY\n" } = {}) {
       return selectTerminal(
         client,
         agent,
-        async () => {
+        async (_, options) => {
           assert.ok(answers.length);
+          assert.ok(options.some((o) => o.value === answers[0]));
           return answers.shift();
         },
         size,
         template,
-        { begin: async () => "key" },
-        ui,
+        {
+          begin: async () => "key",
+          entries: async () => [],
+          preferences: async () => ({
+            values: { [agent]: { copy: false } },
+            save: async () => {},
+          }),
+        },
+        { root: "/fixture", ...ui },
       );
     },
   };
@@ -100,7 +109,13 @@ async function fakeLogin(t, expire = 3600) {
 test("fresh Codex requires consent and keeps credentials out of launch arguments", async (t) => {
   const session = await fakeLogin(t);
   const f = fixture();
-  const { terminal } = await f.launch("codex", ["share"]);
+  const { terminal } = await f.launch("codex", [
+    "configure",
+    "login",
+    "local",
+    "done",
+    "new",
+  ]);
   assert.deepEqual(f.creates, [{ system: "coding-agents" }]);
   assert.equal(f.writes.length, 1);
   const payload = JSON.parse(f.writes[0]);
@@ -126,21 +141,24 @@ test("a declined or custom Sandbox never receives local login data", async (t) =
 test("expired logins use device auth", async (t) => {
   await fakeLogin(t, -1);
   const f = fixture();
-  await f.launch("codex", ["share"]);
+  await f.launch("codex", ["new"]);
   assert.deepEqual(f.writes, []);
   assert.match(f.starts[0][1].args[1], /login --device-auth/);
 });
 test("an unexpected handshake never receives credentials", async (t) => {
   await fakeLogin(t);
   const f = fixture({ greeting: "unexpected" });
-  await assert.rejects(f.launch("codex", ["share"]), /Login setup failed/);
+  await assert.rejects(
+    f.launch("codex", ["configure", "login", "local", "done", "new"]),
+    /Login setup failed/,
+  );
   assert.deepEqual(f.writes, []);
 });
 test("Claude uses the shared image and its own login", async () => {
   const f = fixture();
   await f.launch("claude", ["new"]);
   assert.deepEqual(f.creates, [{ system: "coding-agents" }]);
-  assert.equal(f.starts[0][0], "claude");
+  assert.equal(f.starts[0][1].args[3], "claude");
   assert.deepEqual(f.writes, []);
 });
 test("missing tools do not trigger installation", async () => {
@@ -164,7 +182,15 @@ test("Codex model and effort reach device and shared logins as arguments", async
   await fakeLogin(t);
   for (const choice of ["new", "share"]) {
     const f = fixture();
-    const answers = ["model", "effort", "high", choice];
+    const answers = [
+      "configure",
+      "model",
+      "effort",
+      "high",
+      ...(choice === "share" ? ["login", "local"] : []),
+      "done",
+      "new",
+    ];
     await f.launch("codex", answers, undefined, {
       model: async () => "custom-model",
     });
@@ -175,4 +201,86 @@ test("Codex model and effort reach device and shared logins as arguments", async
       'model_reasoning_effort="high"',
     ]);
   }
+});
+
+test("agent exit hands the same directory to a working shell until exit", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "herdr-agent-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  for (const agent of ["codex", "claude"]) {
+    await writeFile(
+      join(dir, agent),
+      '#!/bin/sh\nif [ "$1" = login ]; then exit 0; fi\necho agent-finished\nexit 7\n',
+      { mode: 0o700 },
+    );
+    const f = fixture();
+    await f.launch(agent, ["new"]);
+    const [[program, { args }]] = f.starts;
+    const result = spawnSync(program, args, {
+      cwd: dir,
+      env: { HOME: dir, PATH: dir + ":/usr/bin:/bin" },
+      input: "echo shell-ready\npwd\nexit 0\n",
+      encoding: "utf8",
+      timeout: 5000,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(
+      result.stdout,
+      /agent-finished[\s\S]*status 7[\s\S]*shell-ready/,
+    );
+    assert.ok(result.stdout.includes(dir));
+  }
+});
+
+test("Claude sends an approved token over the private handshake only", async (t) => {
+  const old = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  process.env.CLAUDE_CODE_OAUTH_TOKEN = "test-claude-oauth";
+  t.after(() => {
+    if (old === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    else process.env.CLAUDE_CODE_OAUTH_TOKEN = old;
+  });
+  const f = fixture();
+  await f.launch("claude", ["local"]);
+  assert.equal(f.writes[0].toString(), "test-claude-oauth\n");
+  assert.doesNotMatch(
+    JSON.stringify([f.commands, f.starts]),
+    /test-claude-oauth/,
+  );
+});
+
+test("both login paths bypass approvals for the agent only", async (t) => {
+  await fakeLogin(t);
+  const old = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+  process.env.CLAUDE_CODE_OAUTH_TOKEN = "fixture";
+  t.after(() => {
+    if (old === undefined) delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+    else process.env.CLAUDE_CODE_OAUTH_TOKEN = old;
+  });
+  for (const [agent, flag] of [
+    ["codex", "--dangerously-bypass-approvals-and-sandbox"],
+    ["claude", "--dangerously-skip-permissions"],
+  ]) {
+    for (const action of ["local", "new"]) {
+      const f = fixture();
+      await f.launch(agent, [action]);
+      assert.equal(f.starts[0][1].args.at(-1), flag);
+      assert.ok(!JSON.stringify(f.commands).includes(flag));
+    }
+  }
+});
+
+test("Claude launches its shell and agent under the image account when the PTY is root", async () => {
+  const f = fixture({ stdout: "cluster-codex\n" });
+  await f.launch("claude", ["new"]);
+  const [[program, { args }]] = f.starts;
+  assert.equal(program, "/usr/bin/setpriv");
+  assert.deepEqual(args.slice(0, 7), [
+    "--reuid",
+    "cluster-codex",
+    "--regid",
+    "cluster-codex",
+    "--init-groups",
+    "--reset-env",
+    "/bin/sh",
+  ]);
+  assert.equal(args.at(-1), "--dangerously-skip-permissions");
 });

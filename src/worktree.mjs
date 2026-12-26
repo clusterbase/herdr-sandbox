@@ -179,6 +179,9 @@ async function downloadPatch(box, tree) {
         box,
         `
  cd project
+ if [ "$(id -u)" = 0 ] && [ "$(stat -c %U .)" = cluster-codex ]; then
+   git() { /usr/bin/setpriv --reuid cluster-codex --regid cluster-codex --init-groups --reset-env env GIT_INDEX_FILE="$GIT_INDEX_FILE" /usr/bin/git "$@"; }
+ fi
  export GIT_INDEX_FILE="$PWD/../$2.index"
  trap 'rm -f "$GIT_INDEX_FILE"' EXIT
  git read-tree HEAD
@@ -210,7 +213,7 @@ async function downloadPatch(box, tree) {
   }
 }
 
-export async function pull(box, source, choose) {
+export async function pull(box, source, choose, review) {
   const { root, tree } = source;
   const result = await downloadPatch(box, tree);
   if (!result) return "No changes to pull.";
@@ -240,7 +243,16 @@ export async function pull(box, source, choose) {
       throw new SyncError(
         "Patch contains protected paths, links or submodules. No changes applied.",
       );
-    console.log(changes.join("\n"));
+    if (review) {
+      if (
+        !(await review(
+          "Changes · additions / removals",
+          changes.map((s) => s.replaceAll("\t", "   ")),
+          "Continue to confirmation",
+        ))
+      )
+        return "Pull cancelled.";
+    } else console.log(changes.join("\n"));
     const confirm = await choose(
       `Apply ${paths.length} changed file(s) to ${root}?`,
       [
