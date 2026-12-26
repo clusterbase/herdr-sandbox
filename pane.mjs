@@ -1,8 +1,6 @@
 import { createInterface } from "node:readline/promises";
-import {
-  SandboxClient,
-  SandboxError,
-} from "@clusterbase/sdk";
+import { SandboxClient, SandboxError } from "@clusterbase/sdk";
+import { accessToken, resolveOrg } from "./ccp.mjs";
 import { bridge, dimensions } from "./bridge.mjs";
 import { selectTerminal, ChoiceError } from "./session.mjs";
 
@@ -10,11 +8,15 @@ const action = process.env.CLUSTERBASE_TERMINAL_ACTION ?? "shell";
 async function run() {
   if (!process.stdin.isTTY || !process.stdout.isTTY)
     throw new ChoiceError("Open the plugin in an interactive Herdr pane.");
-  if (!process.env.CLUSTERBASE_ACCESS_TOKEN)
-    throw new ChoiceError(
-      "Set CLUSTERBASE_ACCESS_TOKEN in the Herdr server environment.",
-    );
-  const client = new SandboxClient({ organizationId: process.env.CCP_ORG_ID });
+  const organizationId = await resolveOrg(async (question) => {
+    const prompt = createInterface({ input: process.stdin, output: process.stdout });
+    try {
+      return /^(y(es)?)?$/i.test((await prompt.question(question)).trim());
+    } finally {
+      prompt.close();
+    }
+  });
+  const client = new SandboxClient({ organizationId, token: accessToken });
   try {
     console.log("Clusterbase · production ·", action);
     const picker = createInterface({

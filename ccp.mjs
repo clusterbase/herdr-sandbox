@@ -1,0 +1,71 @@
+import { execFile, execFileSync } from "node:child_process";
+import { promisify } from "node:util";
+import { ChoiceError } from "./session.mjs";
+
+const execute = promisify(execFile);
+
+async function readCcp(args, signal) {
+  try {
+    const { stdout } = await execute("ccp", args, {
+      signal,
+      timeout: 30_000,
+      maxBuffer: 64 * 1024,
+    });
+    return stdout.trim();
+  } catch (error) {
+    signal?.throwIfAborted();
+    // Never propagate child process output. It can contain credentials.
+    if (error.code === "ENOENT")
+      throw new ChoiceError("Install CCP and make sure ccp is on your PATH.");
+    if (error.killed)
+      throw new ChoiceError("CCP timed out. Check your connection and retry.");
+    return "";
+  }
+}
+
+export async function accessToken(signal) {
+  const token = await readCcp(["auth", "print-access-token"], signal);
+  if (!token || /[^\x21-\x7e]/.test(token))
+    throw new ChoiceError("Sign in with ccp auth login and reopen this pane.");
+  return token;
+}
+
+async function currentOrg() {
+  const output = await readCcp(["org", "current", "--json"]);
+  if (!output) return;
+  try {
+    const org = JSON.parse(output);
+    if (typeof org.organization_id === "string" && org.organization_id.trim())
+      return org.organization_id;
+  } catch {
+    // Only display a fixed diagnostic for unexpected CLI output.
+  }
+  throw new ChoiceError("Unexpected response from ccp org current. Update CCP.");
+}
+
+export async function resolveOrg(confirm) {
+  let id = await currentOrg();
+  if (id) return id;
+
+  // CCP may need a login before it can determine the default organization.
+  if (!(await readCcp(["auth", "print-access-token"]))) {
+    await setup(["auth", "login"], "Sign in to Clusterbase", confirm);
+    id = await currentOrg();
+    if (id) return id;
+  }
+  await setup(["org", "use"], "Choose and save a default organization", confirm);
+  id = await currentOrg();
+  if (!id) throw new ChoiceError("Could not resolve your CCP organization.");
+  return id;
+}
+
+async function setup(args, label, confirm) {
+  const command = "ccp " + args.join(" ");
+  if (!(await confirm(`${label} with ${command}? [Y/n] `)))
+    throw new ChoiceError("Setup cancelled.");
+  try {
+    execFileSync("ccp", args, { stdio: "inherit", timeout: 300_000 });
+  } catch {
+    throw new ChoiceError(`Could not finish ${command}. Retry in a terminal.`);
+  }
+}

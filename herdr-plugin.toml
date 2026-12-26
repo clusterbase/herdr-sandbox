@@ -1,6 +1,6 @@
 id = "clusterbase.sandbox"
 name = "Clusterbase Sandbox"
-version = "0.1.0"
+version = "0.2.0"
 min_herdr_version = "0.9.5"
 description = "Open a remote shell or coding agent in a Clusterbase Sandbox and reconnect to live terminals."
 platforms = ["linux", "macos"]
@@ -10,25 +10,25 @@ command = ["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fu
 
 [[actions]]
 id = "codex"
-title = "Run Codex in a Clusterbase Sandbox"
+title = "Clusterbase: Codex"
 contexts = ["workspace", "pane"]
 command = ["node", "open.mjs"]
 
 [[actions]]
 id = "claude"
-title = "Run Claude Code in a Clusterbase Sandbox"
+title = "Clusterbase: Claude Code"
 contexts = ["workspace", "pane"]
 command = ["node", "open.mjs"]
 
 [[actions]]
 id = "shell"
-title = "Open a Clusterbase Sandbox shell"
+title = "Clusterbase: Shell"
 contexts = ["workspace", "pane"]
 command = ["node", "open.mjs"]
 
 [[actions]]
 id = "sessions"
-title = "Reattach or terminate a Sandbox terminal"
+title = "Clusterbase: Resume session"
 contexts = ["workspace", "pane"]
 command = ["node", "open.mjs"]
 
