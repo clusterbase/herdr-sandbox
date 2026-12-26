@@ -42,7 +42,6 @@ function fixture({ missing = false, greeting = "READY\n" } = {}) {
   };
   const creates = [];
   const client = {
-    list: async () => [box],
     create: async (opts) => {
       creates.push(opts.template);
       return box;
@@ -63,6 +62,7 @@ function fixture({ missing = false, greeting = "READY\n" } = {}) {
         },
         size,
         template,
+        { begin: async () => "key" },
       );
     },
   };
@@ -99,7 +99,7 @@ async function fakeLogin(t, expire = 3600) {
 test("fresh Codex requires consent and keeps credentials out of launch arguments", async (t) => {
   const session = await fakeLogin(t);
   const f = fixture();
-  const terminal = await f.launch("codex", ["new", "yes"]);
+  const terminal = await f.launch("codex", ["share"]);
   assert.deepEqual(f.creates, [{ system: "coding-agents" }]);
   assert.equal(f.writes.length, 1);
   const payload = JSON.parse(f.writes[0]);
@@ -113,13 +113,9 @@ test("fresh Codex requires consent and keeps credentials out of launch arguments
   assert.deepEqual(await Array.fromAsync(terminal), [output("visible")]);
 });
 
-test("a declined, existing, or custom Sandbox never receives local login data", async (t) => {
+test("a declined or custom Sandbox never receives local login data", async (t) => {
   await fakeLogin(t);
-  for (const [answers, template] of [
-    [["1"]],
-    [["new"], "custom"],
-    [["new", ""]],
-  ]) {
+  for (const [answers, template] of [[["new"], "custom"], [["new"]]]) {
     const f = fixture();
     await f.launch("codex", answers, template);
     assert.match(f.starts[0][1].args[1], /login --device-auth/);
@@ -129,14 +125,14 @@ test("a declined, existing, or custom Sandbox never receives local login data", 
 test("expired logins use device auth", async (t) => {
   await fakeLogin(t, -1);
   const f = fixture();
-  await f.launch("codex", ["new", "yes"]);
+  await f.launch("codex", ["share"]);
   assert.deepEqual(f.writes, []);
   assert.match(f.starts[0][1].args[1], /login --device-auth/);
 });
 test("an unexpected handshake never receives credentials", async (t) => {
   await fakeLogin(t);
   const f = fixture({ greeting: "unexpected" });
-  await assert.rejects(f.launch("codex", ["new", "yes"]), /Login setup failed/);
+  await assert.rejects(f.launch("codex", ["share"]), /Login setup failed/);
   assert.deepEqual(f.writes, []);
 });
 test("Claude uses the shared image and its own login", async () => {
@@ -146,9 +142,9 @@ test("Claude uses the shared image and its own login", async () => {
   assert.equal(f.starts[0][0], "claude");
   assert.deepEqual(f.writes, []);
 });
-test("missing tools leave existing guests unchanged", async () => {
+test("missing tools do not trigger installation", async () => {
   const f = fixture({ missing: true });
-  await assert.rejects(f.launch("claude", ["1"]), /claude is missing/);
+  await assert.rejects(f.launch("claude", ["new"]), /claude is missing/);
   assert.equal(f.commands.length, 1);
   assert.deepEqual(f.starts, []);
 });
