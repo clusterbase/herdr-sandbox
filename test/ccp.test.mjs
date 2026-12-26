@@ -114,3 +114,24 @@ test("status reads never wake a paused sandbox and pause requires confirmation",
   ]);
   assert.equal(await calls(), "auth print-access-token\n".repeat(3));
 });
+
+test("production sandbox setup and credentials override inherited staging context", async (t) => {
+  const previous = process.env.CCP_CONTEXT;
+  process.env.CCP_CONTEXT = "staging";
+  t.after(() => {
+    if (previous === undefined) delete process.env.CCP_CONTEXT;
+    else process.env.CCP_CONTEXT = previous;
+  });
+  await fixture(
+    t,
+    `
+[ "$CCP_CONTEXT" = production ] || exit 1
+case "$*" in
+  "org current --json") [ -f saved ] && echo '{"organization_id":"production-org"}' ;;
+  "auth print-access-token") echo fake-token ;;
+  "org use") >saved ;;
+esac`,
+  );
+  assert.equal(await resolveOrg(async () => true), "production-org");
+  assert.equal(await accessToken(), "fake-token");
+});

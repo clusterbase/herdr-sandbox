@@ -45,10 +45,13 @@ function safe(path) {
       )
   );
 }
+// Remove only the final LF from Git paths. Whitespace can belong to the name.
 export function gitRoot(cwd) {
   if (!cwd) return;
   try {
-    return realpathSync(git(cwd, ["rev-parse", "--show-toplevel"]).trimEnd());
+    return realpathSync(
+      git(cwd, ["rev-parse", "--show-toplevel"]).slice(0, -1),
+    );
   } catch {
     return;
   }
@@ -57,7 +60,7 @@ function identity(root) {
   return {
     root,
     gitDir: realpathSync(
-      git(root, ["rev-parse", "--absolute-git-dir"]).trimEnd(),
+      git(root, ["rev-parse", "--absolute-git-dir"]).slice(0, -1),
     ),
     head: git(root, ["rev-parse", "HEAD"]).trim(),
     branch: git(root, ["rev-parse", "--abbrev-ref", "HEAD"]).trim(),

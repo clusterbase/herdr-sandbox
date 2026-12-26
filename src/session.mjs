@@ -24,21 +24,21 @@ export async function selectTerminal(
   ui = {},
 ) {
   validateAction(action);
-  const prefs = await saved.preferences?.(ui.root);
-  const values = prefs?.values || {};
   ui.workspace = saved.workspace;
   if (action === "sessions") return resume(client, choose, size, saved, ui);
   if (ui.root) {
-    const matches = (await saved.entries()).filter(
+    const match = (await saved.entries()).find(
       (e) =>
         (e.root ?? e.source?.root) === ui.root &&
         (action === "open" || e.action === action),
     );
-    if (matches.length) {
-      const result = await resume(client, choose, size, saved, ui, matches);
+    if (match) {
+      const result = await resume(client, choose, size, saved, ui, match);
       if (result !== "new") return result;
     }
   }
+  const prefs = await saved.preferences?.(ui.root);
+  const values = prefs?.values || {};
   if (action === "open") {
     action = await picker(choose, ui, values);
     if (!action) return;
@@ -49,6 +49,7 @@ export async function selectTerminal(
   if (!config) return;
   const { settings, share, files } = config;
   ui.progress?.("Creating Sandbox…");
+  await prefs?.save(action, settings);
   const key = await saved.begin(action, settings, ui.root);
   const entry = { action, settings, key, workspace: saved.workspace };
   let box;
@@ -67,7 +68,6 @@ export async function selectTerminal(
   }
   try {
     await box.waitUntilRunning();
-    await prefs?.save(action, settings);
     if (files) {
       ui.progress?.(
         "Sandbox ready · copying " + files.paths.length + " files…",
@@ -197,12 +197,10 @@ export async function finish(session, choose, saved, ui = {}, detached = true) {
   }
 }
 
-async function resume(client, choose, size, saved, ui, matching) {
-  let direct = matching?.[0];
+async function resume(client, choose, size, saved, ui, direct) {
   for (;;) {
-    const entries = matching || (await saved.entries());
+    const entries = direct ? [direct] : await saved.entries();
     if (!entries.length) {
-      if (matching) return "new";
       await choose(
         "No saved sessions here. Start Codex, Claude Code or Shell first.",
         [{ value: "close", label: "Close" }],
@@ -226,17 +224,29 @@ async function resume(client, choose, size, saved, ui, matching) {
     } catch (error) {
       if (error.code !== "not_found") throw error;
     }
-    if (!box || box.initial.status === "deleted") {
-      await saved.forget(key);
-      if (matching) {
-        matching.splice(matching.indexOf(entry), 1);
-        direct = matching[0];
+    // Lookup can miss a pending create or a key owned by another account.
+    // Only a confirmed deletion makes it safe to erase recovery state.
+    const status = box?.initial.status;
+    if (!box || status === "deleted" || status === "destroying") {
+      if (status === "deleted") await saved.forget(key);
+      if (!direct && status === "deleted") continue;
+      const reason = !box
+        ? "Session unavailable or still starting"
+        : status === "destroying"
+          ? "Deletion in progress"
+          : "Sandbox deleted";
+      if (direct) {
+        const next = await choose(reason, [
+          { value: "new", label: "Start new Sandbox" },
+          { value: "other", label: "Other sessions" },
+          { value: "back", label: "Back" },
+        ]);
+        if (next === "new") return "new";
+        if (next !== "other") return;
+        direct = undefined;
+      } else {
+        await choose(reason, [{ value: "back", label: "Back" }]);
       }
-      continue;
-    }
-    if (box.initial.status === "destroying") {
-      await choose("Deletion in progress.", [{ value: "back", label: "Back" }]);
-      direct = undefined;
       continue;
     }
     const state = ui.state
@@ -248,7 +258,7 @@ async function resume(client, choose, size, saved, ui, matching) {
         label: "Resume",
         hint: "May wake the Sandbox and restart billing",
       },
-      ...(matching ? [{ value: "new", label: "Start new Sandbox" }] : []),
+      ...(direct ? [{ value: "new", label: "Start new Sandbox" }] : []),
       ...(state === "paused"
         ? []
         : [
@@ -259,12 +269,11 @@ async function resume(client, choose, size, saved, ui, matching) {
             },
           ]),
       ...management(entry, state === "paused"),
-      ...(matching ? [{ value: "other", label: "Other sessions" }] : []),
+      ...(direct ? [{ value: "other", label: "Other sessions" }] : []),
       { value: "back", label: "Back" },
     ]);
     if (operation === "new") return "new";
     if (operation === "other") {
-      matching = undefined;
       direct = undefined;
       continue;
     }

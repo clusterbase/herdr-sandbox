@@ -3,11 +3,14 @@ import { promisify } from "node:util";
 import { ChoiceError } from "./session.mjs";
 
 const execute = promisify(execFile);
+// The Sandbox SDK and lifecycle endpoints both target production.
+const productionEnv = () => ({ ...process.env, CCP_CONTEXT: "production" });
 
 async function readCcp(args, signal) {
   try {
     const { stdout } = await execute("ccp", args, {
       signal,
+      env: productionEnv(),
       timeout: 30_000,
       maxBuffer: 64 * 1024,
     });
@@ -70,7 +73,11 @@ async function setup(args, label, confirm) {
   if (!(await confirm(`${label} with ${command}? [Y/n] `)))
     throw new ChoiceError("Setup cancelled.");
   try {
-    execFileSync("ccp", args, { stdio: "inherit", timeout: 300_000 });
+    execFileSync("ccp", args, {
+      env: productionEnv(),
+      stdio: "inherit",
+      timeout: 300_000,
+    });
   } catch {
     throw new ChoiceError(`Could not finish ${command}. Retry in a terminal.`);
   }

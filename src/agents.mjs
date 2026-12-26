@@ -17,8 +17,10 @@ export async function startAgent(
     `command -v "$1" >/dev/null || exit 1
      if [ "$1" = claude ] && [ "$(id -u)" = 0 ]; then
        command -v setpriv >/dev/null && id cluster-codex >/dev/null 2>&1 || exit 2
-       chown -h cluster-codex /workspace || exit 2
-       if [ "$2" = /workspace/project ]; then
+       if [ "$(stat -c %U /workspace)" != cluster-codex ]; then
+         chown -h cluster-codex /workspace || exit 2
+       fi
+       if [ "$2" = /workspace/project ] && [ "$(stat -c %U "$2")" != cluster-codex ]; then
          chown -hR cluster-codex /workspace/project || exit 2
        fi
        echo cluster-codex

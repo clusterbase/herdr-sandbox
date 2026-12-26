@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { selectTerminal, finish } from "../src/session.mjs";
 
 import { history, workspaceLabel } from "../src/history.mjs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -234,11 +234,22 @@ test("matching worktree resumes directly and skips unrelated harnesses", async (
 });
 test("login preferences are scoped to organization and worktree", async (t) => {
   const { saved, root } = await fixture(t);
-  await (await saved.preferences("/this")).save("codex", { share: true });
-  assert.equal((await saved.preferences("/this")).values.codex.share, true);
-  assert.deepEqual((await saved.preferences("/other")).values, {});
+  const repo = join(root, "repo");
+  const sibling = join(root, "other");
+  for (const path of [repo, sibling])
+    await mkdir(join(path, ".git"), { recursive: true });
+  await (await saved.preferences(repo)).save("codex", { share: true });
+  assert.equal((await saved.preferences(repo)).values.codex.share, true);
+  assert.deepEqual((await saved.preferences(sibling)).values, {});
   const other = await history(root, "other", "infra");
-  assert.deepEqual((await other.preferences("/this")).values, {});
+  assert.deepEqual((await other.preferences(repo)).values, {});
+  const stale = await saved.preferences(repo);
+  await (await saved.preferences(repo)).save("codex", { share: false });
+  await stale.save("shell", {});
+  assert.equal((await saved.preferences(repo)).values.codex.share, false);
+  await rename(join(repo, ".git"), join(repo, "old"));
+  await mkdir(join(repo, ".git"));
+  assert.deepEqual((await saved.preferences(repo)).values, {});
   assert.deepEqual(await saved.entries(), []);
 });
 test("exit suggests pause, detach suggests leave, neither deletes", async (t) => {
@@ -257,3 +268,40 @@ test("exit suggests pause, detach suggests leave, neither deletes", async (t) =>
   }
   assert.deepEqual(calls, [true]);
 });
+
+for (const status of ["not_found", "destroying", "deleted"]) {
+  test(
+    "automatic resume probes one key and allows a fresh launch on " + status,
+    async (t) => {
+      const { saved, client, box, root } = await fixture(t);
+      await mkdir(join(root, ".git"));
+      for (let i = 0; i < 4; i++) await saved.begin("shell", {}, root);
+      let probes = 0;
+      client.getByKey = async () => {
+        probes++;
+        if (status === "not_found")
+          throw Object.assign(new Error(), { code: status });
+        return { ...box, initial: { status } };
+      };
+      const choices = ["new", "empty", "new"];
+      await selectTerminal(
+        client,
+        "shell",
+        async (_, opts) => {
+          const choice = choices.shift();
+          assert.ok(opts.some((o) => o.value === choice));
+          return choice;
+        },
+        {},
+        undefined,
+        saved,
+        { root },
+      );
+      assert.equal(probes, 1);
+      assert.equal(
+        (await saved.entries()).length,
+        status === "deleted" ? 4 : 5,
+      );
+    },
+  );
+}

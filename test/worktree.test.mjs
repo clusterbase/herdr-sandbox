@@ -177,3 +177,10 @@ test("launch screen shows the saved workspace mode before starting", async () =>
   assert.equal(result.settings.copy, false);
   assert.equal(result.files, undefined);
 });
+
+test("worktree discovery preserves whitespace in sibling directory names", async (t) => {
+  const { root } = await fixture(t);
+  const sibling = root + " ";
+  git(root, "init", "-q", sibling);
+  assert.equal(gitRoot(sibling), sibling);
+});
