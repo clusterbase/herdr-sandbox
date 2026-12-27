@@ -13,24 +13,52 @@ herdr plugin install clusterbase/herdr-sandbox
 
 Already signed in? Skip the login step. To upgrade an existing installation, run `herdr plugin update clusterbase.sandbox`.
 
-The plugin asks CCP for your current organization and requests credentials on demand. If setup is incomplete, the pane offers to run `ccp auth login` or `ccp org use`. Choosing an organization saves your CCP default. No token export or Herdr restart is needed. The SDK connects to production.
+## Open a Sandbox
 
-## Open a terminal
+Run one of these commands from your project directory, inside Herdr or in a standalone terminal. They require CCP 0.1.115 or later and the enabled plugin. Check with `ccp --version` and upgrade with `ccp update`.
 
-Choose **Clusterbase → Open Sandbox** in Herdr or run `herdr plugin action invoke open --plugin clusterbase.sandbox`. The pane fills the current tab. Closing it returns you to the original pane.
+| To open | Run |
+| --- | --- |
+| The sandbox picker | `ccp sbx open` |
+| Codex | `ccp sbx open codex` |
+| Claude Code | `ccp sbx open claude` |
+| A shell | `ccp sbx open shell` |
 
-With CCP 0.1.115 or later, these work inside Herdr or in a standalone terminal with the plugin enabled.
+`sbx` is short for `sandbox`. Naming a harness skips the picker. You can still review files and sign-in options before starting.
 
-```sh
-ccp sbx open
-ccp sbx open codex
-ccp sbx open claude
-ccp sbx open shell
+In Herdr, you can also choose **Clusterbase: Open Sandbox** or run `herdr plugin action invoke open --plugin clusterbase.sandbox`. The pane fills the current tab. Closing it returns you to the original pane.
+
+## Set up a keyboard shortcut
+
+**Installing the plugin does not bind a shortcut.** On macOS or Linux, add this block once to `~/.config/herdr/config.toml`. Create the file if needed.
+
+```toml
+[[keys.command]]
+key = "prefix+shift+s"
+type = "plugin_action"
+command = "clusterbase.sandbox.open"
+description = "Open a Clusterbase Sandbox"
 ```
 
-`sbx` is short for `sandbox`. Naming a harness skips the picker. When there’s a matching Sandbox for this worktree, choose **Resume** or **Start new Sandbox**. **Resume session** in the picker opens the full saved list.
+With Herdr running, check and reload the configuration.
+
+```sh
+herdr config check && herdr server reload-config
+```
+
+Press **Ctrl+B**, release both keys, then press **Shift+S**. If you changed your Herdr prefix to **Ctrl+A**, press **Ctrl+A**, release, then **Shift+S**.
+
+To skip the picker, replace `clusterbase.sandbox.open` in the block with `clusterbase.sandbox.codex`, `clusterbase.sandbox.claude` or `clusterbase.sandbox.shell`, then reload. Use `clusterbase.sandbox.sessions` for saved sessions.
+
+If the shortcut does nothing, run `herdr plugin action invoke open --plugin clusterbase.sandbox` in Herdr. If the picker opens, check your prefix and look for a conflicting shortcut. Otherwise, run `herdr plugin list` and check that `clusterbase.sandbox` is enabled.
+
+## Start or resume a session
+
+When there’s a matching Sandbox for this worktree, choose **Resume** or **Start new Sandbox**. **Resume session** in the picker opens the full saved list.
 
 Use **↑↓** to choose a harness, **←→** to select a model or effort cell and **Enter** to edit or select. On narrow terminals, use **Configure** on the launch screen. Settings are saved by worktree and CCP organization. **Esc** backs out.
+
+The plugin asks CCP for your current organization and requests credentials on demand. If setup is incomplete, the pane offers to run `ccp auth login` or `ccp org use`. Choosing an organization saves your CCP default. No token export or Herdr restart is needed. The SDK connects to production.
 
 Review the workspace and sign-in method before starting. Production runtime is billed per second. Default Sandboxes auto-pause after 15 idle minutes and have no expiry. Paused storage is billed separately.
 
@@ -41,16 +69,6 @@ Trust is written in the guest account’s configuration. Explicit existing trust
 Claude Code and its follow-up shell run as `cluster-codex` on the default image. A custom image starting as root must provide that user and group and `/usr/bin/setpriv`.
 
 Codex and Claude Code use the shared `coding-agents` image. Shell uses `development`. The optional `CLUSTERBASE_SANDBOX_TEMPLATE` override selects a named template with a 24-hour deadline and requires the CLI to be installed there.
-
-To bind the picker, add an unused shortcut in your Herdr configuration.
-
-```toml
-[[keys.command]]
-key = "prefix+shift+s"
-type = "plugin_action"
-command = "clusterbase.sandbox.open"
-description = "Open a Clusterbase Sandbox"
-```
 
 ## Copy a worktree and pull changes
 
