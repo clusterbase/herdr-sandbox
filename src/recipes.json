@@ -1,0 +1,176 @@
+{
+  "nested": {
+    "cluster": {
+      "nested": {
+        "managedagents": {
+          "nested": {
+            "v1": {
+              "nested": {
+                "EnvironmentRecipesService": {
+                  "methods": {
+                    "ListEnvironments": {
+                      "requestType": "ListEnvironmentsRequest",
+                      "responseType": "ListEnvironmentsResponse"
+                    },
+                    "ConfirmEnvironment": {
+                      "requestType": "ConfirmEnvironmentRequest",
+                      "responseType": "ConfirmEnvironmentResponse"
+                    }
+                  }
+                },
+                "EnvironmentRecipeConfig": {
+                  "oneofs": {
+                    "_startupScript": {
+                      "oneof": [
+                        "startupScript"
+                      ]
+                    },
+                    "_startupDirectory": {
+                      "oneof": [
+                        "startupDirectory"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "base": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "startupScript": {
+                      "type": "string",
+                      "id": 4,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "startupDirectory": {
+                      "type": "string",
+                      "id": 5,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    }
+                  }
+                },
+                "EnvironmentRecipeKind": {
+                  "values": {
+                    "ENVIRONMENT_RECIPE_KIND_UNSPECIFIED": 0,
+                    "ENVIRONMENT_RECIPE_KIND_OWNED": 1,
+                    "ENVIRONMENT_RECIPE_KIND_PUBLISHED_SELECTION": 2
+                  }
+                },
+                "EnvironmentRecipe": {
+                  "oneofs": {
+                    "_buildId": {
+                      "oneof": [
+                        "buildId"
+                      ]
+                    },
+                    "_publishedRevisionId": {
+                      "oneof": [
+                        "publishedRevisionId"
+                      ]
+                    }
+                  },
+                  "fields": {
+                    "id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "organizationId": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "name": {
+                      "type": "string",
+                      "id": 3
+                    },
+                    "config": {
+                      "type": "EnvironmentRecipeConfig",
+                      "id": 4
+                    },
+                    "version": {
+                      "type": "string",
+                      "id": 5
+                    },
+                    "kind": {
+                      "type": "EnvironmentRecipeKind",
+                      "id": 6
+                    },
+                    "archived": {
+                      "type": "bool",
+                      "id": 7
+                    },
+                    "buildId": {
+                      "type": "string",
+                      "id": 8,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "publishedRevisionId": {
+                      "type": "string",
+                      "id": 9,
+                      "options": {
+                        "proto3_optional": true
+                      }
+                    },
+                    "requiresBuild": {
+                      "type": "bool",
+                      "id": 10
+                    }
+                  }
+                },
+                "ListEnvironmentsRequest": {
+                  "fields": {
+                    "organizationId": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "ListEnvironmentsResponse": {
+                  "fields": {
+                    "environments": {
+                      "rule": "repeated",
+                      "type": "EnvironmentRecipe",
+                      "id": 1
+                    }
+                  }
+                },
+                "ConfirmEnvironmentRequest": {
+                  "fields": {
+                    "organizationId": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "environmentId": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "expectedVersion": {
+                      "type": "string",
+                      "id": 3
+                    }
+                  }
+                },
+                "ConfirmEnvironmentResponse": {
+                  "fields": {
+                    "environment": {
+                      "type": "EnvironmentRecipe",
+                      "id": 1
+                    },
+                    "confirmation": {
+                      "type": "string",
+                      "id": 2
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

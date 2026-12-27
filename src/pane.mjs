@@ -1,3 +1,6 @@
+import { buildEnvironments } from "./environments.mjs";
+import { openDesktop } from "./desktop.mjs";
+import { renewGitHub } from "./github.mjs";
 import { screen } from "./screen.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -45,6 +48,8 @@ async function run() {
     const ui = {
       ...screen(workspace),
       state: sandboxState,
+      organizationId,
+      environments: buildEnvironments(organizationId),
       root: gitRoot(context.focused_pane_cwd || context.workspace_cwd),
       title(label) {
         const id = process.env.HERDR_PANE_ID;
@@ -73,10 +78,24 @@ async function run() {
     if (!session) return 0;
     process.stdout.write("\x1b[H\x1b[2J");
     console.log("Ctrl+]  Detach and open Sandbox options");
+    let stopViewer;
+    if (session.entry.environment?.desktop) {
+      console.log(
+        "Opening desktop viewer · ccp sandbox desktop " + session.box.id,
+      );
+      stopViewer = openDesktop(session.box.id, (message) =>
+        console.error("\r\n" + message),
+      );
+    }
+    const renewal = new AbortController();
+    void renewGitHub(session, renewal.signal);
     const { code, interrupted, detached } = await bridge(
       session.terminal,
       session.attached,
-    );
+    ).finally(() => {
+      renewal.abort();
+      stopViewer?.();
+    });
     if (process.stdin.isTTY && !process.stdin.readableEnded && !interrupted) {
       if (code) console.log("Program exited with code " + code);
       await finish(session, ui.choose, saved, ui, !!detached);

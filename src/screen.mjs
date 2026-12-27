@@ -3,6 +3,10 @@ import { text } from "@clack/prompts";
 import { styleText } from "node:util";
 
 const clean = (s) => s.replace(/[\p{Cc}\p{Cf}]/gu, " ");
+function wrap(lines, width) {
+  const chunks = new RegExp(".{1," + width + "}", "gu");
+  return lines.flatMap((line) => clean(line).match(chunks) ?? []);
+}
 const dim = (s) => styleText("dim", s);
 const screenWidth = () =>
   Math.min(78, Math.max(15, process.stdout.columns - 5));
@@ -27,7 +31,13 @@ export function screen(workspace) {
   async function choose(
     message,
     options,
-    { initial, details = [], footer = "", grid = false } = {},
+    {
+      initial,
+      details = [],
+      footer = "",
+      grid = false,
+      requireFullDetails = false,
+    } = {},
   ) {
     clear();
     const [heading, ...notes] = message.split("\n");
@@ -93,13 +103,21 @@ export function screen(workspace) {
           }
         : options[row].value;
     }
+    let clipped = false;
     const menu = new SelectPrompt({
       options,
       initialValue: initial,
       render() {
         if (this.state === "submit" || this.state === "cancel") return "";
         const width = screenWidth();
-        const rows = Math.max(1, process.stdout.rows - info.length - 10);
+        const visible = requireFullDetails ? wrap(info, width) : info;
+        const rows = Math.max(1, process.stdout.rows - visible.length - 10);
+        clipped =
+          requireFullDetails &&
+          (options.length > rows ||
+            options.some((o) => o.label.length + 3 > width));
+        if (clipped) return frame("Enlarge pane", ["Esc to go back"]);
+
         const start = Math.max(0, this.cursor - rows + 1);
         const list = options.slice(start, start + rows).map((o, i) => {
           const label = clean((o.key ? "[" + o.key + "] " : "") + o.label);
@@ -117,8 +135,8 @@ export function screen(workspace) {
           );
         });
         return frame(heading, [
-          ...info.map((line) => clean(line).slice(0, width)),
-          ...(info.length ? [""] : []),
+          ...visible.map((line) => clean(line).slice(0, width)),
+          ...(visible.length ? [""] : []),
           ...list,
           "",
           dim((footer || "↑↓ Move   Enter Select   Esc Back").slice(0, width)),
@@ -135,7 +153,7 @@ export function screen(workspace) {
     });
     const result = await menu.prompt();
     clear();
-    return isCancel(result) ? undefined : result;
+    return clipped || isCancel(result) ? undefined : result;
   }
   return {
     choose,
@@ -159,10 +177,7 @@ export function screen(workspace) {
     },
     async review(title, lines, done = "Back") {
       const width = screenWidth();
-      lines = lines.flatMap(
-        (line) =>
-          clean(line).match(new RegExp(".{1," + width + "}", "gu")) || [],
-      );
+      lines = wrap(lines, width);
       let pos = 0;
       for (;;) {
         const size = Math.max(1, process.stdout.rows - 14);
