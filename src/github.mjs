@@ -21,7 +21,6 @@ async function authorize(id, github, signal) {
         repository: github.repository,
         repository_id: github.repositoryId,
         access: github.access,
-        share_with_organization: github.organizationId,
       }),
       signal: AbortSignal.any([signal, AbortSignal.timeout(50000)]),
     },

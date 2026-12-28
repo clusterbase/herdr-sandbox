@@ -44,36 +44,43 @@ test("only recognize plain GitHub origins and discard transport details", (t) =>
     assert.equal(githubOrigin(root), name);
   }
 });
-test("GitHub access is explicit for each clone and switching to empty clears it", async (t) => {
+test("GitHub clone requests write access without another prompt and switching source clears it", async (t) => {
   const { root, git } = repo(t);
   git("remote", "add", "origin", "git@github.com:org/demo.git");
   const start = (...answers) =>
     configure(
       "shell",
-      async (_, options) => {
+      async (title, options, config) => {
+        assert.match(title, /^New Sandbox/);
+        if (answers[0] === "github") {
+          assert.doesNotMatch(
+            config.launch.summary.flat().join(" "),
+            /Read & write/,
+          );
+        } else if (
+          options.find((o) => o.value === "github")?.label.startsWith("●")
+        ) {
+          assert.equal(config.requireFullDetails, true);
+          assert.match(
+            config.launch.summary.flat().join(" "),
+            /org\/demo · Read & write · default branch · no local edits/,
+          );
+        }
         const next = answers.shift();
         assert.ok(options.some((o) => o.value === next));
         return next;
       },
       undefined,
-      { root, workspace: "demo", organizationId: "org" },
+      { root, workspace: "demo" },
     );
-  assert.equal(
-    (await start("github", "write", "back", "new")).github,
-    undefined,
-  );
-  const plan = await start("github", "write", "share", "new");
+  const plan = await start("github", "new");
   assert.deepEqual(plan.github, {
     repository: "org/demo",
     access: "write",
-    organizationId: "org",
   });
   assert.equal(plan.settings.github, undefined);
   assert.equal(plan.files, undefined);
-  assert.equal(
-    (await start("github", "read", "share", "empty", "new")).github,
-    undefined,
-  );
+  assert.equal((await start("github", "empty", "new")).github, undefined);
   assert.equal((await start("new")).github, undefined);
 });
 test("clone keeps upstream history and identity and renewal preserves guest edits", async (t) => {
@@ -163,7 +170,7 @@ test("a denied GitHub grant cleans up only the newly created sandbox", async (t)
       },
     }),
   };
-  const answers = ["github", "read", "share", "new"];
+  const answers = ["github", "new"];
   await assert.rejects(
     selectTerminal(
       client,
@@ -172,7 +179,7 @@ test("a denied GitHub grant cleans up only the newly created sandbox", async (t)
       {},
       undefined,
       saved,
-      { root, organizationId: "org" },
+      { root },
     ),
     /linked GitHub account/,
   );
@@ -181,8 +188,7 @@ test("a denied GitHub grant cleans up only the newly created sandbox", async (t)
       "https://api.clusterbase.dev/api/v1/sandboxes/sbx_new/credentials/github",
       {
         repository: "org/demo",
-        access: "read",
-        share_with_organization: "org",
+        access: "write",
       },
       "Bearer fake-session",
     ],
@@ -212,7 +218,6 @@ test("denied renewal permits recovery with an existing or stopped terminal", asy
         repository: "org/demo",
         repositoryId: "42",
         access: "write",
-        organizationId: "org",
       },
     };
     const box = {

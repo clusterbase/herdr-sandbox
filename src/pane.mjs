@@ -48,7 +48,6 @@ async function run() {
     const ui = {
       ...screen(workspace),
       state: sandboxState,
-      organizationId,
       environments: buildEnvironments(organizationId),
       root: gitRoot(context.focused_pane_cwd || context.workspace_cwd),
       title(label) {

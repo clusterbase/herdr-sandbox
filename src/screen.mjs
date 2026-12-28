@@ -1,3 +1,4 @@
+import measure from "fast-string-truncated-width";
 import { Prompt, SelectPrompt, isCancel } from "@clack/core";
 import { text } from "@clack/prompts";
 import { styleText } from "node:util";
@@ -8,11 +9,62 @@ function wrap(lines, width) {
   return lines.flatMap((line) => clean(line).match(chunks) ?? []);
 }
 const dim = (s) => styleText("dim", s);
+const depth = process.stdout.getColorDepth?.() ?? 1;
+
+function fit(value, limit) {
+  const text = clean(value);
+  const { index, width, ellipsed } = measure(text, { limit, ellipsis: "…" });
+  return (
+    text.slice(0, index) +
+    (ellipsed ? "…" : "") +
+    " ".repeat(limit - width - Number(ellipsed))
+  );
+}
+
+function menuRow(option, active, width, nameWidth, column = 0) {
+  const label = (option.key ? "[" + option.key + "] " : "") + option.label;
+  let hint = option.hint || "";
+  const hintWidth = width - nameWidth - 4;
+  if (column && hintWidth >= 30) {
+    const [model, effort] = option.cells;
+    const field = (value, index) =>
+      column === index ? "[" + value + "]" : value;
+    const suffix = "   Effort " + field(effort, 2);
+    const room =
+      hintWidth - "Model ".length - suffix.length - (column === 1 ? 2 : 0);
+    hint = "Model " + field(fit(model, room).trimEnd(), 1) + suffix;
+  }
+  const showHint = hint && hintWidth >= 10;
+  const name =
+    (active ? "› " : "  ") + fit(label, showHint ? nameWidth : width - 2);
+  const summary = showHint ? "  " + fit(hint, hintWidth) : "";
+  if (!active) return name + dim(summary);
+  const line = styleText("bold", name) + summary;
+  if (depth < 8) return styleText(["bgBlue", "white"], line);
+  const colors =
+    depth >= 24 ? "48;2;96;165;250;38;2;5;17;42" : "48;5;75;38;5;17";
+  return "\x1b[" + colors + "m" + line + "\x1b[0m";
+}
+
 const screenWidth = () =>
   Math.min(78, Math.max(15, process.stdout.columns - 5));
 const clear = () => process.stdout.write("\x1b[H\x1b[2J");
-function frame(title, lines) {
+function launchSummary(summary, width, full) {
+  const room = width - 13;
+  return summary.flatMap(([label, value]) => {
+    const parts = full ? wrap([value], room) : [fit(value, room).trimEnd()];
+    return parts.map((part, i) => dim((i ? "" : label).padEnd(13)) + part);
+  });
+}
+
+function frame(title, lines, launch) {
   const width = screenWidth();
+  const room = width - title.length;
+  const heading =
+    styleText("bold", fit(title, width).trimEnd()) +
+    (launch && room >= 5
+      ? dim(fit(" · " + launch.workspace, room).trimEnd())
+      : "");
   const pad = " ".repeat(
     Math.max(0, Math.floor((process.stdout.columns - width) / 2)),
   );
@@ -22,10 +74,23 @@ function frame(title, lines) {
   );
   return (
     "\n".repeat(top) +
-    [styleText("bold", clean(title).slice(0, width)), "", ...lines]
-      .map((line) => pad + line)
-      .join("\n")
+    [heading, "", ...lines].map((line) => pad + line).join("\n")
   );
+}
+function harnessPicker(title, options, row, column) {
+  const width = screenWidth();
+  const lines = options.map((option, i) =>
+    menuRow(option, i === row, width, 16, i === row ? column : 0),
+  );
+  const edit = options[row].cells ? "   ←→ Configure" : "";
+  const verb = column ? "Edit" : "Select";
+  return frame(title, [
+    ...lines,
+    "",
+    dim(
+      ("↑↓ Move" + edit + "   Enter " + verb + "   Esc Cancel").slice(0, width),
+    ),
+  ]);
 }
 export function screen(workspace) {
   async function choose(
@@ -34,6 +99,7 @@ export function screen(workspace) {
     {
       initial,
       details = [],
+      launch,
       footer = "",
       grid = false,
       requireFullDetails = false,
@@ -53,29 +119,7 @@ export function screen(workspace) {
         {
           render() {
             if (this.state === "submit" || this.state === "cancel") return "";
-            const list = options.map((o, i) => {
-              const cols = [o.label, ...(o.cells || [])];
-              return (
-                (i === row ? " ❯ " : "   ") +
-                cols
-                  .map((v, j) => {
-                    const cell = clean(v).slice(0, 18).padEnd(19);
-                    return i === row && column === j
-                      ? styleText("inverse", cell)
-                      : j
-                        ? dim(cell)
-                        : cell;
-                  })
-                  .join("")
-              );
-            });
-            return frame(heading, [
-              dim("   Harness            Model              Effort"),
-              "",
-              ...list,
-              "",
-              dim("↑↓ Move   ←→ Configure   Enter Select   Esc Cancel"),
-            ]);
+            return harnessPicker(heading, options, row, column);
           },
         },
         false,
@@ -110,37 +154,43 @@ export function screen(workspace) {
       render() {
         if (this.state === "submit" || this.state === "cancel") return "";
         const width = screenWidth();
-        const visible = requireFullDetails ? wrap(info, width) : info;
-        const rows = Math.max(1, process.stdout.rows - visible.length - 10);
+        const visible = launch
+          ? launchSummary(launch.summary, width, requireFullDetails)
+          : (requireFullDetails ? wrap(info, width) : info).map((line) =>
+              clean(line).slice(0, width),
+            );
+        const rows = Math.max(1, process.stdout.rows - visible.length - 7);
         clipped =
           requireFullDetails &&
-          (options.length > rows ||
+          (process.stdout.rows < visible.length + 8 ||
             options.some((o) => o.label.length + 3 > width));
         if (clipped) return frame("Enlarge pane", ["Esc to go back"]);
 
         const start = Math.max(0, this.cursor - rows + 1);
-        const list = options.slice(start, start + rows).map((o, i) => {
-          const label = clean((o.key ? "[" + o.key + "] " : "") + o.label);
-          const active = start + i === this.cursor;
-          const hint = o.hint && width > 34 ? "  " + clean(o.hint) : "";
-          const name = (active ? " ❯ " : "   ") + label;
-          return (
-            (active
-              ? styleText(
-                  "inverse",
-                  name.slice(0, width).padEnd(Math.min(26, width)),
-                )
-              : name.slice(0, width).padEnd(Math.min(26, width))) +
-            dim(hint.slice(0, Math.max(0, width - Math.max(26, name.length))))
-          );
-        });
-        return frame(heading, [
-          ...visible.map((line) => clean(line).slice(0, width)),
-          ...(visible.length ? [""] : []),
-          ...list,
-          "",
-          dim((footer || "↑↓ Move   Enter Select   Esc Back").slice(0, width)),
-        ]);
+        // Section titles are decoration. Keep every row reachable in short panes.
+        const sections = options.filter((o) => o.section).length;
+        const grouped = options.length + sections * 2 - 1 <= rows;
+        const list = options
+          .slice(start, start + rows)
+          .flatMap((option, i) => [
+            ...(grouped && option.section
+              ? [...(i ? [""] : []), dim(option.section)]
+              : []),
+            menuRow(option, start + i === this.cursor, width, grid ? 16 : 24),
+          ]);
+        return frame(
+          heading,
+          [
+            ...visible,
+            ...(visible.length ? [""] : []),
+            ...list,
+            "",
+            dim(
+              (footer || "↑↓ Move   Enter Select   Esc Back").slice(0, width),
+            ),
+          ],
+          launch,
+        );
       },
     });
     menu.on("key", (char, key) => {

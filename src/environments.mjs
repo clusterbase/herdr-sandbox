@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import grpc from "@grpc/grpc-js";
 import loader from "@grpc/proto-loader";
@@ -46,6 +47,10 @@ export function buildEnvironments(organizationId, clientFactory = connect) {
     }
   }
   return {
+    consoleUrl:
+      "https://console.clusterbase.ai/console/" +
+      encodeURIComponent(organizationId) +
+      "/environments",
     async list() {
       const result = await request("listEnvironments", {});
       return (result.environments ?? []).filter(
@@ -92,49 +97,39 @@ function unavailable(recipe) {
 }
 
 export async function pickEnvironment(ui, choose, current) {
-  const source = await choose(
-    "Environment",
-    [
-      { value: "default", label: "Default", hint: "Terminal only" },
-      {
-        value: "desktop",
-        label: "Desktop + Blink",
-        hint: "Open a browser viewer",
-      },
-      { value: "saved", label: "Saved Build environments" },
-      { value: "back", label: "Back" },
-    ],
-    { initial: current?.recipe ? "saved" : current ? "desktop" : "default" },
-  );
-  if (source === "default") return;
-  if (source === "desktop")
-    return {
-      name: "Desktop + Blink",
-      desktop: true,
-      template: { system: "desktop" },
-    };
-  if (source !== "saved") return current;
-  ui.progress?.("Loading Build environments…");
-  let rows;
-  try {
-    rows = await ui.environments.list();
-  } catch (error) {
-    await choose(
-      error instanceof SyncError
-        ? error.message
-        : "Could not load Build environments.",
-      [{ value: "back", label: "Back" }],
-    );
-    return current;
-  }
+  let rows, loadError;
   for (;;) {
+    if (!rows) {
+      ui.progress?.("Loading environments…");
+      loadError = undefined;
+      try {
+        rows = await ui.environments.list();
+      } catch (error) {
+        rows = [];
+        loadError =
+          error instanceof SyncError
+            ? error.message
+            : "Could not load saved environments.";
+      }
+    }
+    const selected = rows.findIndex((r) => r.id === current?.recipe?.id);
     const key = await choose(
-      rows.length
-        ? "Saved Build environments"
-        : "No saved environments in this organization",
+      "Environment",
       [
+        {
+          value: "default",
+          label: "Default",
+          hint: "Terminal only",
+          section: rows.length ? "Built-in" : undefined,
+        },
+        {
+          value: "desktop",
+          label: "Desktop + Blink",
+          hint: "Full GUI with browser",
+        },
         ...rows.map((r, i) => ({
           value: String(i),
+          section: i === 0 ? "Saved" : undefined,
           label: r.name,
           hint:
             unavailable(r) ??
@@ -146,10 +141,63 @@ export async function pickEnvironment(ui, choose, current) {
               .filter(Boolean)
               .join(" · "),
         })),
-        { value: "back", label: "Back" },
+        ...(loadError
+          ? [{ value: "retry", label: "Retry loading environments" }]
+          : []),
+        {
+          value: "manage",
+          label: "Manage environments ↗",
+          hint: "Open Clusterbase Console",
+        },
       ],
+      {
+        initial:
+          selected >= 0
+            ? String(selected)
+            : current && !current.recipe
+              ? "desktop"
+              : "default",
+        details: loadError ? [loadError] : [],
+      },
     );
-    if (!key || key === "back") return current;
+    if (key === "default") return;
+    if (key === "desktop")
+      return {
+        name: "Desktop + Blink",
+        desktop: true,
+        template: { system: "desktop" },
+      };
+    if (key === "retry") {
+      rows = undefined;
+      continue;
+    }
+    if (!key) return current;
+    if (key === "manage") {
+      const url = ui.environments.consoleUrl;
+      if (ui.preview) {
+        await choose("Console unavailable in offline preview", [
+          { value: "back", label: "Back" },
+        ]);
+        continue;
+      }
+      const opened =
+        spawnSync(process.platform === "darwin" ? "open" : "xdg-open", [url], {
+          stdio: "ignore",
+          timeout: 5000,
+        }).status === 0;
+      const next = await choose(
+        opened
+          ? "Refresh after saving in Clusterbase Console"
+          : "Open this link in your browser",
+        [
+          { value: "refresh", label: "Refresh environments" },
+          { value: "back", label: "Back" },
+        ],
+        { details: opened ? [] : [url], requireFullDetails: !opened },
+      );
+      if (next === "refresh") rows = undefined;
+      continue;
+    }
     const recipe = rows[Number(key)];
     const reason = unavailable(recipe);
     if (reason) {

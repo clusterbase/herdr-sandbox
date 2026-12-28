@@ -58,7 +58,7 @@ Open **Environment** on the launch screen. The choice applies only to this new S
 
 - **Default** starts a terminal with the usual coding tools. Choose this for GitHub cloning.
 - **Desktop + Blink** starts a graphical Sandbox. The terminal stays in Herdr. CCP opens a view-only desktop in your local browser. Detaching closes the viewer tunnel. Resuming opens another viewer. If the viewer expires after an hour, run `ccp sandbox desktop <sandbox-id>` again. This limit applies only to the viewer.
-- **Saved Build environments** lists your active environments in the current CCP organization. Select an owned environment and review its startup script before using it. Build any missing custom image in Build first. Published revisions must be opened in Build.
+- Saved environments from the current CCP organization appear directly below the built-in choices. Choose **Manage environments ↗** to create or edit environments in the console, then **Refresh environments** after saving. Select an owned environment and review its startup script before using it. Build any missing custom image in Build first. Published revisions must be opened in Build.
 
 Herdr uses the selected Build image with **Copy current worktree** or **Start from scratch**. It skips saved repositories and uses guest sign-in. Startup runs once after workspace setup, before the agent starts, with a ten-minute timeout. For copied files, set the script directory to `/workspace/project` in Build. If startup fails, use **Resume session → Open recovery shell** to inspect the machine or delete it. Custom builds expire after 24 hours.
 
@@ -68,12 +68,9 @@ Desktop and saved images need access to the npm registry if the selected CLI is 
 
 Choose **Clone from GitHub** to work with a real remote and history. This option appears for a Git worktree with a standard GitHub HTTPS or SSH `origin` on a default image. Herdr clones the remote default branch into `/workspace/project`. Local edits stay on your computer. Choose **Copy current worktree** instead to work on those edits.
 
-**Organization members with guest access can read the checkout and use the grant, including through existing terminals.** Confirm the organization and permission level before sharing. If renewal fails, choose **Continue without renewal** to recover work. This stops refresh for that connection. A previous grant may still be valid until expiry.
+**Clone from GitHub requests read and write access automatically.** Link your GitHub account to Clusterbase and grant the Clusterbase GitHub App access to the repository. You need push access. Repository permissions and branch rules still apply.
 
-Link your GitHub account to Clusterbase and grant the Clusterbase GitHub App access to the repository. Choose the access level each time you create a Sandbox.
-
-- **Read only** allows cloning and fetching. You can commit locally.
-- **Read & write** also allows pushing and opening pull requests, subject to repository permissions and branch rules. You need push access.
+**Organization members with guest access can read the checkout and push changes, including through existing terminals.** If renewal fails, choose **Continue without renewal** to recover work. This stops refresh for that connection. A previous grant may still be valid until expiry.
 
 Inside a writable checkout you can publish a branch and open a PR.
 
@@ -84,7 +81,7 @@ git push -u origin HEAD
 gh pr create --fill
 ```
 
-Git and `gh` use a temporary GitHub App grant for this one repository. Commits use the linked login and a GitHub noreply address. The plugin does not copy local GitHub credentials or SSH keys. Programs in the Sandbox can use the grant. Herdr requests renewal while connected and on resume. Detaching stops renewal but does not revoke an existing grant. Keep access read-only unless the agent needs to publish.
+Git and `gh` use a temporary GitHub App grant for this one repository. Commits use the linked login and a GitHub noreply address. The plugin does not copy local GitHub credentials or SSH keys. Programs in the Sandbox can use the grant. Herdr requests renewal while connected and on resume. Detaching stops renewal but does not revoke an existing grant.
 
 ## Copy a worktree and pull changes
 

@@ -27,6 +27,13 @@ async function edit(field, settings, choose, ui) {
   }
 }
 
+const descriptions = {
+  codex: "OpenAI coding agent",
+  claude: "Anthropic coding agent",
+  shell: "Open an interactive terminal",
+  sessions: "Reconnect or manage saved sandboxes",
+};
+
 export async function picker(choose, ui, values) {
   let initial = values.last;
   for (;;) {
@@ -35,12 +42,19 @@ export async function picker(choose, ui, values) {
       const cells = ["shell", "sessions"].includes(value)
         ? undefined
         : [model || "default", effort || "default"];
-      return { value, label: labels[value], cells, hint: cells?.join(" · ") };
+      const hint =
+        [model, effort && effort + " effort"].filter(Boolean).join(" · ") ||
+        descriptions[value];
+      return { value, label: labels[value], cells, hint };
     });
-    const result = await choose("Clusterbase · " + ui.workspace, options, {
-      initial,
-      grid: true,
-    });
+    const result = await choose(
+      "Clusterbase Sandbox  /  " + ui.workspace,
+      options,
+      {
+        initial,
+        grid: true,
+      },
+    );
     if (!result || typeof result === "string") return result;
     initial = result.action;
     await edit(result.field, (values[initial] ??= {}), choose, ui);
@@ -72,26 +86,35 @@ export async function configure(action, choose, template, ui, defaults = {}) {
         action === "codex"
           ? "Local Codex login · saved in Sandbox"
           : "Local Claude Code login";
-    const details = [
-      ...(agent
+    const summary = [
+      ...(github
         ? [
-            "Model        " +
-              (settings.model || "default") +
-              (settings.effort ? " · " + settings.effort + " effort" : ""),
-            "Login        " + login,
-            "Permissions  Trust workspace · skip approvals",
+            [
+              "GitHub",
+              github.repository +
+                " · Read & write · default branch · no local edits",
+            ],
           ]
         : []),
-      ...(ui.root ? [] : ["Start from scratch · No project files uploaded"]),
+      ...(agent
+        ? [
+            ...(offer ? [] : [["Login", login]]),
+            ["Permissions", "Trust workspace · skip approvals"],
+          ]
+        : []),
+      ...(ui.root ? [] : [["Workspace", "Start from scratch · no upload"]]),
       ...(environment?.desktop
-        ? ["Desktop      Blink · view in local browser"]
+        ? [["Desktop", "Blink · view in local browser"]]
         : []),
       template || environment?.template.name
-        ? "Template     " + (template || environment.name) + " · expires in 24h"
-        : "Auto-pause   15 min idle · no expiry",
+        ? ["Template", (template || environment.name) + " · expires in 24h"]
+        : ["Auto-pause", "15 min idle · no expiry"],
       ui.preview
-        ? "Offline preview · sample environments · no billing"
-        : "Production · per-second runtime · paused storage billed separately",
+        ? ["Preview", "Sample environments · no billing"]
+        : [
+            "Production",
+            "Per-second runtime · paused storage billed separately",
+          ],
     ];
     const options = configuring
       ? [
@@ -119,8 +142,24 @@ export async function configure(action, choose, template, ui, defaults = {}) {
             ? [
                 {
                   value: "environment",
+                  section: "Settings",
                   label: "Environment",
                   hint: environment?.name ?? "Default",
+                },
+              ]
+            : []),
+          ...(agent
+            ? [
+                {
+                  value: "configure",
+                  section:
+                    !template && ui.environments ? undefined : "Settings",
+                  label: "Configure",
+                  hint:
+                    (settings.model || "Default model") +
+                    (settings.effort
+                      ? " · " + settings.effort + " effort"
+                      : ""),
                 },
               ]
             : []),
@@ -128,6 +167,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
             ? [
                 {
                   value: "tracked",
+                  section: "Workspace",
                   label: (copy ? "● " : "○ ") + "Copy current worktree",
                   hint: "Tracked files + local edits",
                 },
@@ -136,13 +176,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
                       {
                         value: "github",
                         label: (github ? "● " : "○ ") + "Clone from GitHub",
-                        hint:
-                          repository +
-                          (github
-                            ? github.access === "write"
-                              ? " · Read & write"
-                              : " · Read only"
-                            : ""),
+                        hint: github ? "Default branch" : repository,
                       },
                     ]
                   : []),
@@ -153,10 +187,14 @@ export async function configure(action, choose, template, ui, defaults = {}) {
                 },
               ]
             : []),
+          ...(copy
+            ? [{ value: "review", label: "Review upload", hint: ui.root }]
+            : []),
           ...(offer
             ? [
                 {
                   value: "local",
+                  section: "Launch",
                   label: "Start with local login",
                   hint:
                     action === "codex"
@@ -167,28 +205,23 @@ export async function configure(action, choose, template, ui, defaults = {}) {
             : []),
           {
             value: "new",
+            section: offer ? undefined : "Launch",
             label: offer ? "Start with guest sign-in" : "Start Sandbox",
           },
-          ...(copy
-            ? [{ value: "review", label: "Review upload", hint: ui.root }]
-            : []),
-          ...(agent ? [{ value: "configure", label: "Configure" }] : []),
-          { value: "cancel", label: "Cancel" },
         ];
     const choice = await choose(
-      (configuring ? "Configure" : "New Sandbox") +
-        " · " +
-        labels[action] +
-        " · " +
-        ui.workspace +
-        (template ? " · 24h" : ""),
+      configuring
+        ? "Configure · " + labels[action] + " · " + ui.workspace
+        : "New Sandbox · " + labels[action] + (template ? " · 24h" : ""),
       options,
       {
-        details: configuring ? [] : details,
+        footer: configuring ? undefined : "↑↓ Move   Enter Select   Esc Cancel",
+        launch: configuring ? undefined : { workspace: ui.workspace, summary },
+        requireFullDetails: !configuring && !!github,
         initial: configuring ? "done" : offer ? "local" : "new",
       },
     );
-    if (choice === "cancel" || (!choice && !configuring)) return;
+    if (!choice && !configuring) return;
     if (choice === "environment") {
       const next = await pickEnvironment(ui, choose, environment);
       if (next && github) {
@@ -231,49 +264,9 @@ export async function configure(action, choose, template, ui, defaults = {}) {
       );
       if (auth) settings.share = share = auth === "local";
     } else if (choice === "github" && repository) {
-      const access = await choose(
-        "GitHub access · " + repository,
-        [
-          { value: "read", label: "Read only", hint: "Clone and fetch" },
-          {
-            value: "write",
-            label: "Read & write",
-            hint: "Also push and open pull requests",
-          },
-          { value: "back", label: "Back" },
-        ],
-        {
-          details: [
-            "Clone the default branch without local edits. Requires the Clusterbase GitHub App.",
-            "All programs in this Sandbox can use this access. Resume renews it.",
-          ],
-          initial: "read",
-        },
-      );
-      if (access === "read" || access === "write") {
-        const permission = access === "write" ? "read & write" : "read-only";
-        const consent = await choose(
-          "Share GitHub access?",
-          [
-            { value: "back", label: "Back" },
-            { value: "share", label: "Share " + permission + " access" },
-          ],
-          {
-            initial: "back",
-            requireFullDetails: true,
-            details: [
-              ui.organizationId,
-              repository,
-              "Organization members can read these files and use this grant.",
-              "This includes existing guest sessions. Resume renews access.",
-            ],
-          },
-        );
-        if (consent !== "share") continue;
-        github = { repository, access, organizationId: ui.organizationId };
-        copy = false;
-        files = undefined;
-      }
+      github = { repository, access: "write" };
+      copy = false;
+      files = undefined;
     } else if (choice === "tracked" || choice === "empty") {
       github = undefined;
       copy = choice === "tracked";

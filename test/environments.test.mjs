@@ -29,7 +29,9 @@ const recipe = {
 };
 function choose(...answers) {
   return async (title, options) => {
+    assert.ok(answers.length, "Unexpected prompt: " + title);
     const answer = answers.shift();
+    if (answer === undefined) return;
     assert.ok(
       options.some((o) => o.value === answer),
       title + " missing " + answer,
@@ -116,7 +118,7 @@ test("unsupported recipes never silently become default desktops", async () => {
       environments: { list: async () => [{ ...recipe, ...change }] },
     };
     assert.equal(
-      await pickEnvironment(ui, choose("saved", "0", "back", "back")),
+      await pickEnvironment(ui, choose("0", "back", undefined)),
       undefined,
     );
   }
@@ -175,7 +177,7 @@ function fixture() {
     );
   return { ui, launch, log, box, record };
 }
-const savedAnswers = ["environment", "saved", "0", "review", "use", "new"];
+const savedAnswers = ["environment", "0", "review", "use", "new"];
 test("confirm before billing, pin the custom build and run startup only once", async () => {
   const f = fixture();
   await f.launch("shell", ...savedAnswers);
@@ -276,7 +278,7 @@ test("a saved recipe never reuses a local login preference or silently picks Git
     root: process.cwd(),
     environments: { list: async () => [recipe] },
   };
-  const answers = ["environment", "saved", "0", "use", "new"];
+  const answers = ["environment", "0", "use", "new"];
   const plan = await configure(
     "claude",
     async (title, options) => {
@@ -293,4 +295,72 @@ test("a saved recipe never reuses a local login preference or silently picks Git
   );
   assert.equal(plan.share, false);
   assert.equal(plan.github, undefined);
+});
+
+test("manage opens the active organization even for an empty list and refreshes after saving", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "herdr-console-"));
+  const path = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = path;
+    await rm(dir, { recursive: true, force: true });
+  });
+  const opener = process.platform === "darwin" ? "open" : "xdg-open";
+  const out = join(dir, "url");
+  await writeFile(
+    join(dir, opener),
+    '#!/bin/sh\nprintf %s "$1" > "' + out + '"\n',
+    { mode: 0o755 },
+  );
+  process.env.PATH = dir;
+  let calls = 0;
+  const environments = buildEnvironments("org-one");
+  environments.list = async () => (calls++ ? [recipe] : []);
+  const selected = await pickEnvironment(
+    { environments },
+    choose("manage", "refresh", "0", "use"),
+  );
+  assert.equal(
+    await readFile(out, "utf8"),
+    "https://console.clusterbase.ai/console/org-one/environments",
+  );
+  assert.equal(selected.recipe, recipe);
+  assert.equal(calls, 2);
+});
+
+test("Environment lists saved choices inline and focuses the current recipe", async () => {
+  const current = { recipe };
+  const ui = { environments: { list: async () => [recipe] } };
+  const result = await pickEnvironment(
+    ui,
+    async (title, options, config) => {
+      assert.equal(title, "Environment");
+      assert.deepEqual(
+        options.map((o) => o.label),
+        ["Default", "Desktop + Blink", recipe.name, "Manage environments ↗"],
+      );
+      assert.equal(config.initial, "0");
+      return undefined;
+    },
+    current,
+  );
+  assert.equal(result, current);
+});
+
+test("built-ins remain available if saved environments fail to load", async () => {
+  const ui = {
+    environments: {
+      list: async () => {
+        throw new Error("offline");
+      },
+    },
+  };
+  const result = await pickEnvironment(ui, async (_, options, config) => {
+    assert.deepEqual(
+      options.map((o) => o.value),
+      ["default", "desktop", "retry", "manage"],
+    );
+    assert.match(config.details[0], /Could not load/);
+    return "desktop";
+  });
+  assert.equal(result.template.system, "desktop");
 });

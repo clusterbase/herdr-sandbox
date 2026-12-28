@@ -7,7 +7,6 @@ const ui = {
   ...screen(workspace),
   workspace,
   preview: true,
-  organizationId: "Example organization",
   root: gitRoot(process.cwd()),
   environments: {
     async list() {
