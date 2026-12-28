@@ -1,4 +1,6 @@
-import { snapshot, SyncError } from "./worktree.mjs";
+import { checkGitHub } from "./github.mjs";
+import { pickEnvironment } from "./environments.mjs";
+import { githubOrigin, snapshot, SyncError } from "./worktree.mjs";
 import { hasCodexLogin } from "./adapters/codex.mjs";
 import { hasClaudeLogin } from "./adapters/claude-code.mjs";
 
@@ -26,6 +28,13 @@ async function edit(field, settings, choose, ui) {
   }
 }
 
+const descriptions = {
+  codex: "OpenAI coding agent",
+  claude: "Anthropic coding agent",
+  shell: "Open an interactive terminal",
+  sessions: "Reconnect or manage saved sandboxes",
+};
+
 export async function picker(choose, ui, values) {
   let initial = values.last;
   for (;;) {
@@ -34,12 +43,19 @@ export async function picker(choose, ui, values) {
       const cells = ["shell", "sessions"].includes(value)
         ? undefined
         : [model || "default", effort || "default"];
-      return { value, label: labels[value], cells, hint: cells?.join(" · ") };
+      const hint =
+        [model, effort && effort + " effort"].filter(Boolean).join(" · ") ||
+        descriptions[value];
+      return { value, label: labels[value], cells, hint };
     });
-    const result = await choose("Clusterbase · " + ui.workspace, options, {
-      initial,
-      grid: true,
-    });
+    const result = await choose(
+      "Clusterbase Sandbox  /  " + ui.workspace,
+      options,
+      {
+        initial,
+        grid: true,
+      },
+    );
     if (!result || typeof result === "string") return result;
     initial = result.action;
     await edit(result.field, (values[initial] ??= {}), choose, ui);
@@ -48,16 +64,20 @@ export async function picker(choose, ui, values) {
 export async function configure(action, choose, template, ui, defaults = {}) {
   const settings = { ...defaults };
   const agent = action !== "shell";
-  const canShare =
+  const localAvailable =
     !template &&
     agent &&
     !!ui.root &&
     (action === "codex" ? await hasCodexLogin() : hasClaudeLogin());
-  let share = canShare && !!settings.share;
+  let environment;
   let copy = !!ui.root && settings.copy !== false;
+  const repository = !template && ui.root && githubOrigin(ui.root);
+  let github;
   let files;
   let configuring = false;
   for (;;) {
+    const canShare = localAvailable && !environment?.recipe;
+    let share = canShare && !!settings.share;
     const offer = canShare && settings.share === undefined;
     let login =
       action === "codex" ? "Device sign-in" : "Sign in inside Sandbox";
@@ -67,21 +87,35 @@ export async function configure(action, choose, template, ui, defaults = {}) {
         action === "codex"
           ? "Local Codex login · saved in Sandbox"
           : "Local Claude Code login";
-    const details = [
-      ...(agent
+    const summary = [
+      ...(github
         ? [
-            "Model        " +
-              (settings.model || "default") +
-              (settings.effort ? " · " + settings.effort + " effort" : ""),
-            "Login        " + login,
-            "Permissions  Trust workspace · skip approvals",
+            [
+              "GitHub",
+              github.repository +
+                " · Read & write · default branch · no local edits",
+            ],
           ]
         : []),
-      ...(ui.root ? [] : ["Start from scratch · No project files uploaded"]),
-      template
-        ? "Template     " + template + " · expires in 24h"
-        : "Auto-pause   15 min idle · no expiry",
-      "Production · per-second runtime · paused storage billed separately",
+      ...(agent
+        ? [
+            ...(offer ? [] : [["Login", login]]),
+            ["Permissions", "Trust workspace · skip approvals"],
+          ]
+        : []),
+      ...(ui.root ? [] : [["Workspace", "Start from scratch · no upload"]]),
+      ...(environment?.desktop
+        ? [["Desktop", "Blink · view in local browser"]]
+        : []),
+      template || environment?.template.name
+        ? ["Template", (template || environment.name) + " · expires in 24h"]
+        : ["Auto-pause", "15 min idle · no expiry"],
+      ui.preview
+        ? ["Preview", "Sample environments · no billing"]
+        : [
+            "Production",
+            "Per-second runtime · paused storage billed separately",
+          ],
     ];
     const options = configuring
       ? [
@@ -105,24 +139,63 @@ export async function configure(action, choose, template, ui, defaults = {}) {
             : []),
         ]
       : [
+          ...(!template && ui.environments
+            ? [
+                {
+                  value: "environment",
+                  section: "Settings",
+                  label: "Environment",
+                  hint: environment?.name ?? "Default",
+                },
+              ]
+            : []),
+          ...(agent
+            ? [
+                {
+                  value: "configure",
+                  section:
+                    !template && ui.environments ? undefined : "Settings",
+                  label: "Configure",
+                  hint:
+                    (settings.model || "Default model") +
+                    (settings.effort
+                      ? " · " + settings.effort + " effort"
+                      : ""),
+                },
+              ]
+            : []),
           ...(ui.root
             ? [
                 {
                   value: "tracked",
+                  section: "Workspace",
                   label: (copy ? "● " : "○ ") + "Copy current worktree",
                   hint: "Tracked files + local edits",
                 },
+                ...(repository && !environment
+                  ? [
+                      {
+                        value: "github",
+                        label: (github ? "● " : "○ ") + "Clone from GitHub",
+                        hint: github ? "Default branch" : repository,
+                      },
+                    ]
+                  : []),
                 {
                   value: "empty",
-                  label: (copy ? "○ " : "● ") + "Start from scratch",
+                  label: (copy || github ? "○ " : "● ") + "Start from scratch",
                   hint: "No project files uploaded",
                 },
               ]
+            : []),
+          ...(copy
+            ? [{ value: "review", label: "Review upload", hint: ui.root }]
             : []),
           ...(offer
             ? [
                 {
                   value: "local",
+                  section: "Launch",
                   label: "Start with local login",
                   hint:
                     action === "codex"
@@ -133,28 +206,32 @@ export async function configure(action, choose, template, ui, defaults = {}) {
             : []),
           {
             value: "new",
+            section: offer ? undefined : "Launch",
             label: offer ? "Start with guest sign-in" : "Start Sandbox",
           },
-          ...(copy
-            ? [{ value: "review", label: "Review upload", hint: ui.root }]
-            : []),
-          ...(agent ? [{ value: "configure", label: "Configure" }] : []),
-          { value: "cancel", label: "Cancel" },
         ];
     const choice = await choose(
-      (configuring ? "Configure" : "New Sandbox") +
-        " · " +
-        labels[action] +
-        " · " +
-        ui.workspace +
-        (template ? " · 24h" : ""),
+      configuring
+        ? "Configure · " + labels[action] + " · " + ui.workspace
+        : "New Sandbox · " + labels[action] + (template ? " · 24h" : ""),
       options,
       {
-        details: configuring ? [] : details,
+        footer: configuring ? undefined : "↑↓ Move   Enter Select   Esc Cancel",
+        launch: configuring ? undefined : { workspace: ui.workspace, summary },
+        requireFullDetails: !configuring && !!github,
         initial: configuring ? "done" : offer ? "local" : "new",
       },
     );
-    if (choice === "cancel" || (!choice && !configuring)) return;
+    if (!choice && !configuring) return;
+    if (choice === "environment") {
+      const next = await pickEnvironment(ui, choose, environment);
+      if (next && github) {
+        github = undefined;
+        copy = false;
+      }
+      environment = next;
+      continue;
+    }
     if (choice === "configure") {
       configuring = true;
       continue;
@@ -187,7 +264,13 @@ export async function configure(action, choose, template, ui, defaults = {}) {
         },
       );
       if (auth) settings.share = share = auth === "local";
+    } else if (choice === "github" && repository) {
+      if (!(await checkGitHub(repository, choose, ui))) continue;
+      github = { repository, access: "write" };
+      copy = false;
+      files = undefined;
     } else if (choice === "tracked" || choice === "empty") {
+      github = undefined;
       copy = choice === "tracked";
       if (!copy) files = undefined;
     } else if (choice === "new" || choice === "review" || choice === "local") {
@@ -208,8 +291,8 @@ export async function configure(action, choose, template, ui, defaults = {}) {
         continue;
       }
       if (offer) settings.share = share = choice === "local";
-      if (ui.root) settings.copy = copy;
-      return { settings, share, files };
+      if (ui.root && !github) settings.copy = copy;
+      return { settings, share, files, github, environment };
     }
   }
 }

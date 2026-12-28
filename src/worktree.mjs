@@ -279,3 +279,21 @@ export async function pull(box, source, choose, review) {
     );
   }
 }
+
+// Only use origin to identify a repository. Never forward its URL or credentials.
+export function githubOrigin(root) {
+  try {
+    const remote = git(root, ["config", "--get", "remote.origin.url"]).replace(
+      /\n$/,
+      "",
+    );
+    const match =
+      /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([a-z0-9][a-z0-9-]*\/[a-z0-9_.-]+?)(?:\.git)?\/?$/i.exec(
+        remote,
+      );
+    const name = match?.[1];
+    if (name && ![".", ".."].includes(name.split("/")[1])) return name;
+  } catch {
+    // A local repository need not have an origin.
+  }
+}

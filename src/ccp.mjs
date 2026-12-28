@@ -83,9 +83,13 @@ async function setup(args, label, confirm) {
   }
 }
 
-export async function sandboxState(id, pause = false) {
+export function validateSandboxId(id) {
   if (!/^sbx_[a-zA-Z0-9_-]+$/.test(id))
     throw new ChoiceError("Invalid Sandbox ID.");
+}
+
+export async function sandboxState(id, pause = false) {
+  validateSandboxId(id);
   const response = await fetch(
     "https://api.clusterbase.dev/api/v1/sandboxes/" +
       id +

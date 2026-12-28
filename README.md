@@ -70,6 +70,37 @@ Claude Code and its follow-up shell run as `cluster-codex` on the default image.
 
 Codex and Claude Code use the shared `coding-agents` image. Shell uses `development`. The optional `CLUSTERBASE_SANDBOX_TEMPLATE` override selects a named template with a 24-hour deadline and requires the CLI to be installed there.
 
+## Choose an environment
+
+Open **Environment** on the launch screen. The choice applies only to this new Sandbox.
+
+- **Default** starts a terminal with the usual coding tools. Choose this for GitHub cloning.
+- **Desktop + Blink** starts a graphical Sandbox. The terminal stays in Herdr. CCP opens a view-only desktop in your local browser. Detaching closes the viewer tunnel. Resuming opens another viewer. If the viewer expires after an hour, run `ccp sandbox desktop <sandbox-id>` again. This limit applies only to the viewer.
+- Saved environments from the current CCP organization appear directly below the built-in choices. Choose **Manage environments ↗** to create or edit environments in the console, then **Refresh environments** after saving. Select an owned environment and review its startup script before using it. Build any missing custom image in Build first. Published revisions must be opened in Build.
+
+Herdr uses the selected Build image with **Copy current worktree** or **Start from scratch**. It skips saved repositories and uses guest sign-in. Startup runs once after workspace setup, before the agent starts, with a ten-minute timeout. For copied files, set the script directory to `/workspace/project` in Build. If startup fails, use **Resume session → Open recovery shell** to inspect the machine or delete it. Custom builds expire after 24 hours.
+
+Desktop and saved images need access to the npm registry if the selected CLI is missing. Herdr verifies the downloaded Linux x64 archive before installing the CLI in the guest. The template override skips the environment picker.
+
+## Clone from GitHub
+
+Choose **Clone from GitHub** to work with a real remote and history. This option appears for a Git worktree with a standard GitHub HTTPS or SSH `origin` on a default image. Herdr clones the remote default branch into `/workspace/project`. Local edits stay on your computer. Choose **Copy current worktree** instead to work on those edits.
+
+**Clone from GitHub requests read and write access automatically.** Herdr checks the GitHub App installation and your push permission before creating a Sandbox. If prompted, select **Connect GitHub ↗** to open **Settings → Account** in the Clusterbase Console. Link your GitHub account, grant the Clusterbase GitHub App access to the repository, then return to Herdr and select **Check access again**. Repository permissions and branch rules still apply.
+
+**Organization members with guest access can read the checkout and push changes, including through existing terminals.** If renewal fails, choose **Continue without renewal** to recover work. This stops refresh for that connection. A previous grant may still be valid until expiry.
+
+Inside a writable checkout you can publish a branch and open a PR.
+
+```sh
+git switch -c fix/example
+# Make and review your changes, then commit them.
+git push -u origin HEAD
+gh pr create --fill
+```
+
+Git and `gh` use a temporary GitHub App grant for this one repository. Commits use the linked login and a GitHub noreply address. The plugin does not copy local GitHub credentials or SSH keys. Programs in the Sandbox can use the grant. Herdr requests renewal while connected and on resume. Detaching stops renewal but does not revoke an existing grant.
+
 ## Copy a worktree and pull changes
 
 On the launch screen, select **Copy current worktree** (the default) or **Start from scratch** for an empty `/workspace`. The filled circle marks your choice. **Review upload** shows the tracked files before you start. Login is a separate choice. Outside Git, the Sandbox starts empty. The snapshot captures the saved contents of tracked files, including staged and unstaged edits, when you review or start. The guest starts in `/workspace/project` with a new Git history. Local remotes, untracked files, ignored paths, symlinks, submodules and common credential paths are excluded. Review the list for secrets in other tracked files. Git is required locally and in the guest. Limits are 256 MiB of tracked content and a 64 MiB compressed bundle.
