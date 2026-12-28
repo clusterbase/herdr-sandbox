@@ -11,6 +11,8 @@ The tests in `test/` run without cloud credentials. Worktree tests create dispos
 
 Run `npm run preview` or `npm run preview -- codex` to try the launcher with sample Build environments. The preview reads local worktree and login availability, then prints the selected plan. It never uploads files, runs startup scripts or creates a Sandbox.
 
+Run `npm run preview -- codex --github-setup` in a GitHub worktree to simulate a missing connection. Select **Clone from GitHub**, **Connect GitHub ↗**, then **Check access again**. The preview never opens a browser.
+
 ## Entry points
 
 [The plugin manifest](../herdr-plugin.toml) runs [action.mjs](../src/action.mjs) for every action. The action opens the zoomed terminal through [pane.mjs](../src/pane.mjs).

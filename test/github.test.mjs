@@ -289,7 +289,7 @@ test("a denied GitHub grant cleans up only the newly created sandbox", async (t)
   assert.deepEqual(requests, [
     [
       "https://api.clusterbase.dev/api/v1/github/resolve-installation",
-      { repository: "org/demo" },
+      { repository: "org/demo", require_push: true },
       "Bearer fake-session",
     ],
     [
@@ -302,6 +302,69 @@ test("a denied GitHub grant cleans up only the newly created sandbox", async (t)
     ],
   ]);
   assert.deepEqual(log, ["delete", "new-key"]);
+});
+
+test("read-only access never starts a billable sandbox", async (t) => {
+  const ui = setupGitHub(t, [
+    Response.json({ error: "installation_forbidden" }, { status: 403 }),
+  ]);
+  const answers = ["github", undefined, undefined];
+  const create = t.mock.fn();
+  const session = await selectTerminal(
+    { create },
+    "shell",
+    async (title, options, config) => {
+      if (title.startsWith("GitHub"))
+        assert.match(config.details[0], /push permission/);
+      return answers.shift();
+    },
+    {},
+    undefined,
+    { workspace: "demo", entries: async () => [] },
+    ui,
+  );
+  assert.equal(session, undefined);
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(
+    globalThis.fetch.mock.calls[0].arguments[1].body,
+    JSON.stringify({ repository: "org/demo", require_push: true }),
+  );
+});
+
+test("interrupted GitHub checkout resumes in a recovery shell without renewal", async (t) => {
+  const entry = {
+    action: "codex",
+    key: "mine",
+    github: { repository: "org/demo", access: "write" },
+  };
+  const calls = t.mock.method(globalThis, "fetch", async () =>
+    assert.fail("unexpected request"),
+  );
+  const box = {
+    initial: { status: "running" },
+    terminals: {
+      list: async () => [],
+      start: async (cmd, opts) => [cmd, opts.cwd],
+    },
+  };
+  const answers = ["mine", "resume"];
+  const session = await selectTerminal(
+    { getByKey: async () => box },
+    "sessions",
+    async (_, options) => {
+      const next = answers.shift();
+      if (next === "resume")
+        assert.equal(options[0].label, "Open recovery shell");
+      return next;
+    },
+    {},
+    undefined,
+    { entries: async () => [entry] },
+  );
+  assert.deepEqual(session.terminal, ["/bin/sh", "/workspace"]);
+  assert.equal(session.skipRenewal, true);
+  await renewGitHub(session, new AbortController().signal);
+  assert.equal(calls.mock.callCount(), 0);
 });
 
 test("denied renewal permits recovery with an existing or stopped terminal", async (t) => {

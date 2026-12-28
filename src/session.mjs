@@ -342,7 +342,9 @@ async function resume(client, choose, size, saved, ui, direct) {
     const state = ui.state
       ? await ui.state(box.id).catch(() => "unknown")
       : box.initial.status;
-    const incomplete = entry.environment && !entry.environment.ready;
+    const incomplete =
+      (entry.environment && !entry.environment.ready) ||
+      (entry.github && !entry.github.repositoryId);
     const operation = await choose(title(entry) + " · " + state, [
       {
         value: "resume",
@@ -392,6 +394,7 @@ async function resume(client, choose, size, saved, ui, direct) {
         ui.title?.(labels.shell);
         return {
           ...session,
+          skipRenewal: true,
           attached: Boolean(id),
           terminal: id
             ? await box.terminals.attach(id)

@@ -24,7 +24,7 @@ async function installation(repository) {
     const response = await githubRequest(
       "github/resolve-installation",
       token,
-      { repository },
+      { repository, require_push: true },
       AbortSignal.timeout(35000),
     );
     const data = await response.json();
@@ -57,7 +57,8 @@ export async function checkGitHub(repository, choose, ui) {
     const connect = status === "unlinked";
     const guidance = {
       unlinked: "Connect GitHub and grant access to this repository.",
-      denied: "Grant the Clusterbase GitHub App access to this repository.",
+      denied:
+        "Check your push permission and the GitHub App’s repository access.",
       unknown:
         "Could not verify repository access. Check your connection and GitHub permissions.",
     };
