@@ -47,6 +47,7 @@ async function run() {
     const context = JSON.parse(process.env.HERDR_PLUGIN_CONTEXT_JSON || "{}");
     const ui = {
       ...screen(workspace),
+      organizationId,
       state: sandboxState,
       environments: buildEnvironments(organizationId),
       root: gitRoot(context.focused_pane_cwd || context.workspace_cwd),

@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { openConsole } from "./console.mjs";
 import { readFileSync } from "node:fs";
 import grpc from "@grpc/grpc-js";
 import loader from "@grpc/proto-loader";
@@ -180,11 +180,7 @@ export async function pickEnvironment(ui, choose, current) {
         ]);
         continue;
       }
-      const opened =
-        spawnSync(process.platform === "darwin" ? "open" : "xdg-open", [url], {
-          stdio: "ignore",
-          timeout: 5000,
-        }).status === 0;
+      const opened = openConsole(url);
       const next = await choose(
         opened
           ? "Refresh after saving in Clusterbase Console"

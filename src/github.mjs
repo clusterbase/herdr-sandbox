@@ -1,29 +1,116 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { accessToken, validateSandboxId } from "./ccp.mjs";
 import { SyncError } from "./worktree.mjs";
+import { openConsole } from "./console.mjs";
+
+function githubRequest(path, token, body, signal) {
+  return fetch("https://api.clusterbase.dev/api/v1/" + path, {
+    method: "POST",
+    redirect: "error",
+    headers: {
+      Authorization: "Bearer " + token,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+    signal,
+  });
+}
+
+// Verify the account and installation before creating a billable Sandbox.
+// The actual write grant still requires the creator and a running Sandbox.
+async function installation(repository) {
+  const token = await accessToken();
+  try {
+    const response = await githubRequest(
+      "github/resolve-installation",
+      token,
+      { repository },
+      AbortSignal.timeout(35000),
+    );
+    const data = await response.json();
+    if (
+      response.ok &&
+      data.installation_id > 0 &&
+      data.repository?.toLowerCase() === repository.toLowerCase()
+    )
+      return "ready";
+    if (response.status === 403 && data.error === "github_not_linked")
+      return "unlinked";
+    if (response.status === 403 && data.error === "installation_forbidden")
+      return "denied";
+  } catch {
+    // Network failures do not imply a missing GitHub login.
+  }
+  return "unknown";
+}
+
+export async function checkGitHub(repository, choose, ui) {
+  if (ui.preview && !ui.previewGitHubSetup) return true;
+  let status = ui.preview ? "unlinked" : undefined;
+  let link;
+  for (;;) {
+    if (!status) {
+      ui.progress?.("Checking GitHub access…");
+      status = await installation(repository);
+    }
+    if (status === "ready") return true;
+    const connect = status === "unlinked";
+    const guidance = {
+      unlinked: "Connect GitHub and grant access to this repository.",
+      denied: "Grant the Clusterbase GitHub App access to this repository.",
+      unknown:
+        "Could not verify repository access. Check your connection and GitHub permissions.",
+    };
+    const choice = await choose(
+      "GitHub · " + repository,
+      [
+        {
+          value: "account",
+          label: connect ? "Connect GitHub ↗" : "GitHub settings ↗",
+          hint: "Open Account settings",
+        },
+        { value: "retry", label: "Check access again" },
+      ],
+      {
+        initial: link || status === "unknown" ? "retry" : "account",
+        details: [link || guidance[status]],
+        requireFullDetails: true,
+      },
+    );
+    if (!choice) return false;
+    if (choice === "account") {
+      if (ui.preview) {
+        link = "Offline preview · Check access again to simulate connection.";
+        continue;
+      }
+      const url =
+        "https://console.clusterbase.ai/console/" +
+        encodeURIComponent(ui.organizationId) +
+        "/settings/account";
+      link = openConsole(url)
+        ? "Grant repository access in the Console, then check again."
+        : url;
+    } else {
+      if (ui.preview) return true;
+      link = undefined;
+      status = undefined;
+    }
+  }
+}
 
 // Only the control plane sees the provider token. Git and gh read the
 // installation credential from the guest's existing runtime helpers.
 async function authorize(id, github, signal) {
   validateSandboxId(id);
-  const response = await fetch(
-    "https://api.clusterbase.dev/api/v1/sandboxes/" +
-      id +
-      "/credentials/github",
+  const response = await githubRequest(
+    "sandboxes/" + id + "/credentials/github",
+    await accessToken(signal),
     {
-      method: "POST",
-      redirect: "error",
-      headers: {
-        Authorization: "Bearer " + (await accessToken(signal)),
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        repository: github.repository,
-        repository_id: github.repositoryId,
-        access: github.access,
-      }),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(50000)]),
+      repository: github.repository,
+      repository_id: github.repositoryId,
+      access: github.access,
     },
+    AbortSignal.any([signal, AbortSignal.timeout(50000)]),
   );
   if (response.status === 403)
     throw new SyncError(

@@ -68,7 +68,7 @@ Desktop and saved images need access to the npm registry if the selected CLI is 
 
 Choose **Clone from GitHub** to work with a real remote and history. This option appears for a Git worktree with a standard GitHub HTTPS or SSH `origin` on a default image. Herdr clones the remote default branch into `/workspace/project`. Local edits stay on your computer. Choose **Copy current worktree** instead to work on those edits.
 
-**Clone from GitHub requests read and write access automatically.** Link your GitHub account to Clusterbase and grant the Clusterbase GitHub App access to the repository. You need push access. Repository permissions and branch rules still apply.
+**Clone from GitHub requests read and write access automatically.** Herdr checks access before creating a Sandbox. If prompted, select **Connect GitHub ↗** to open **Settings → Account** in the Clusterbase Console. Link your GitHub account, grant the Clusterbase GitHub App access to the repository, then return to Herdr and select **Check access again**. You need push access. Repository permissions and branch rules still apply.
 
 **Organization members with guest access can read the checkout and push changes, including through existing terminals.** If renewal fails, choose **Continue without renewal** to recover work. This stops refresh for that connection. A previous grant may still be valid until expiry.
 

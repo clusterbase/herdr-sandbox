@@ -7,6 +7,7 @@ const ui = {
   ...screen(workspace),
   workspace,
   preview: true,
+  previewGitHubSetup: process.argv.includes("--github-setup"),
   root: gitRoot(process.cwd()),
   environments: {
     async list() {

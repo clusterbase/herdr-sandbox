@@ -1,3 +1,4 @@
+import { checkGitHub } from "./github.mjs";
 import { pickEnvironment } from "./environments.mjs";
 import { githubOrigin, snapshot, SyncError } from "./worktree.mjs";
 import { hasCodexLogin } from "./adapters/codex.mjs";
@@ -264,6 +265,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
       );
       if (auth) settings.share = share = auth === "local";
     } else if (choice === "github" && repository) {
+      if (!(await checkGitHub(repository, choose, ui))) continue;
       github = { repository, access: "write" };
       copy = false;
       files = undefined;

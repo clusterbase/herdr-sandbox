@@ -2,7 +2,7 @@ import { selectTerminal } from "../src/session.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { githubOrigin } from "../src/worktree.mjs";
@@ -45,8 +45,10 @@ test("only recognize plain GitHub origins and discard transport details", (t) =>
   }
 });
 test("GitHub clone requests write access without another prompt and switching source clears it", async (t) => {
-  const { root, git } = repo(t);
-  git("remote", "add", "origin", "git@github.com:org/demo.git");
+  const ui = setupGitHub(t, [
+    Response.json({ repository: "org/demo", installation_id: 7 }),
+    Response.json({ repository: "org/demo", installation_id: 7 }),
+  ]);
   const start = (...answers) =>
     configure(
       "shell",
@@ -71,7 +73,7 @@ test("GitHub clone requests write access without another prompt and switching so
         return next;
       },
       undefined,
-      { root, workspace: "demo" },
+      ui,
     );
   const plan = await start("github", "new");
   assert.deepEqual(plan.github, {
@@ -82,7 +84,106 @@ test("GitHub clone requests write access without another prompt and switching so
   assert.equal(plan.files, undefined);
   assert.equal((await start("github", "empty", "new")).github, undefined);
   assert.equal((await start("new")).github, undefined);
+  assert.equal(globalThis.fetch.mock.callCount(), 2);
 });
+function setupGitHub(t, responses, browser = "exit 0") {
+  const { root, git } = repo(t);
+  git("remote", "add", "origin", "git@github.com:org/demo.git");
+  const path = process.env.PATH;
+  t.after(() => {
+    process.env.PATH = path;
+  });
+  process.env.PATH = root + ":" + path;
+  const opener = process.platform === "darwin" ? "open" : "xdg-open";
+  writeFileSync(join(root, opener), "#!/bin/sh\n" + browser, { mode: 0o700 });
+  writeFileSync(join(root, "ccp"), "#!/bin/sh\necho fake-session", {
+    mode: 0o700,
+  });
+  t.mock.method(globalThis, "fetch", async () => responses.shift());
+  return { root, organizationId: "org-one" };
+}
+
+test("missing GitHub login opens the active account and retries before launch", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "herdr-link-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, "url");
+  const ui = setupGitHub(
+    t,
+    [
+      Response.json({ error: "github_not_linked" }, { status: 403 }),
+      Response.json({ repository: "Org/Demo", installation_id: 7 }),
+    ],
+    'printf %s "$1" > "' + out + '"',
+  );
+  const answers = ["github", "account", "retry", "new"];
+  const plan = await configure(
+    "shell",
+    async (title, options, config) => {
+      const next = answers.shift();
+      assert.ok(options.some((o) => o.value === next));
+      if (next === "account") {
+        assert.equal(title, "GitHub · org/demo");
+        assert.equal(options[0].label, "Connect GitHub ↗");
+      }
+      if (next === "retry") assert.equal(config.initial, "retry");
+      return next;
+    },
+    undefined,
+    ui,
+  );
+  assert.equal(
+    readFileSync(out, "utf8"),
+    "https://console.clusterbase.ai/console/org-one/settings/account",
+  );
+  assert.deepEqual(plan.github, { repository: "org/demo", access: "write" });
+  assert.equal(globalThis.fetch.mock.callCount(), 2);
+});
+
+test("installation denied shows a manual URL and Esc keeps the worktree", async (t) => {
+  const ui = setupGitHub(
+    t,
+    [Response.json({ error: "installation_forbidden" }, { status: 403 })],
+    "exit 1",
+  );
+  const answers = ["github", "account", undefined, "new"];
+  const plan = await configure(
+    "shell",
+    async (title, options, config) => {
+      const next = answers.shift();
+      if (next === "account")
+        assert.equal(options[0].label, "GitHub settings ↗");
+      if (!next)
+        assert.deepEqual(config.details, [
+          "https://console.clusterbase.ai/console/org-one/settings/account",
+        ]);
+      return next;
+    },
+    undefined,
+    ui,
+  );
+  assert.equal(plan.github, undefined);
+  assert.ok(plan.files);
+});
+
+test("unavailable GitHub check defaults to retry without creating a sandbox", async (t) => {
+  const ui = setupGitHub(t, [new Response("bad gateway", { status: 502 })]);
+  const answers = ["github", undefined, undefined];
+  const plan = await configure(
+    "shell",
+    async (title, options, config) => {
+      if (title.startsWith("GitHub")) {
+        assert.equal(config.initial, "retry");
+        assert.match(config.details[0], /Could not verify/);
+      }
+      return answers.shift();
+    },
+    undefined,
+    ui,
+  );
+  assert.equal(plan, undefined);
+  assert.equal(answers.length, 0);
+});
+
 test("clone keeps upstream history and identity and renewal preserves guest edits", async (t) => {
   const local = repo(t),
     upstream = repo(t);
@@ -150,6 +251,8 @@ test("a denied GitHub grant cleans up only the newly created sandbox", async (t)
       JSON.parse(options.body),
       options.headers.Authorization,
     ]);
+    if (url.endsWith("/resolve-installation"))
+      return Response.json({ repository: "org/demo", installation_id: 7 });
     return { status: 403, ok: false };
   });
   const log = [];
@@ -184,6 +287,11 @@ test("a denied GitHub grant cleans up only the newly created sandbox", async (t)
     /linked GitHub account/,
   );
   assert.deepEqual(requests, [
+    [
+      "https://api.clusterbase.dev/api/v1/github/resolve-installation",
+      { repository: "org/demo" },
+      "Bearer fake-session",
+    ],
     [
       "https://api.clusterbase.dev/api/v1/sandboxes/sbx_new/credentials/github",
       {
