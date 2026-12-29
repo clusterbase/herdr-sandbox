@@ -39,7 +39,7 @@ function safe(path) {
       .every(
         (part) =>
           part &&
-          !/^(?:\.{1,2}|\.git|\.env.*|\.netrc|\.npmrc|\.pypirc|\.ssh|\.aws|\.gnupg|\.kube|\.vercel|\.codex|\.claude|\.docker|\.config|secrets?|credentials(?:\..*)?|auth\.json|id_(rsa|dsa|ecdsa|ed25519).*|.*\.(pem|key|p12|pfx|jks))$/i.test(
+          !/^(?:\.{1,2}|\.git|\.env.*|\.netrc|\.npmrc|\.pypirc|\.ssh|\.aws|\.gnupg|\.kube|\.vercel|\.cluster|\.codex|\.claude|\.docker|\.config|secrets?|credentials(?:\..*)?|auth\.json|id_(rsa|dsa|ecdsa|ed25519).*|.*\.(pem|key|p12|pfx|jks))$/i.test(
             part,
           ),
       )

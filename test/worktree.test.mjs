@@ -37,6 +37,8 @@ async function fixture(t) {
   local(".gitignore", "ignored\n");
   local("ignored", "skip");
   local("auth.json", "skip");
+  mkdirSync(join(root, ".cluster"));
+  local(".cluster/config.toml", "skip");
   local(".env.production", "skip");
   local("private.pem", "skip");
   symlinkSync("sample file", join(root, "link"));

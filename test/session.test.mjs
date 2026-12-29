@@ -164,6 +164,32 @@ test("exit defaults to leaving the sandbox and deletion needs separate confirmat
   await finish(session, async () => answers.shift(), saved);
   assert.deepEqual(calls, ["delete"]);
 });
+test("Cluster Build uses its own model picker and guest login", async (t) => {
+  const { box, saved, client } = await fixture(t);
+  box.commands = { run: async () => ({ exitCode: 0 }) };
+  box.terminals.start = async (program, { args }) => ({ program, args });
+  const result = await selectTerminal(
+    client,
+    "open",
+    async (_, options, config) => {
+      if (config.grid) {
+        const build = options.find((o) => o.value === "cluster");
+        assert.equal(build.label, "Cluster Build");
+        assert.equal(build.cells, undefined);
+        return build.value;
+      }
+      assert.ok(!options.some((o) => ["configure", "local"].includes(o.value)));
+      assert.deepEqual(config.launch.summary[0], ["Login", "Device sign-in"]);
+      return "new";
+    },
+    {},
+    undefined,
+    saved,
+    {},
+  );
+  assert.equal(result.entry.action, "cluster");
+  assert.equal(result.terminal.args[3], "cluster");
+});
 test("harness picker labels the chosen agent and saves model and effort for resume", async (t) => {
   const { box, saved, client } = await fixture(t);
   const answers = [

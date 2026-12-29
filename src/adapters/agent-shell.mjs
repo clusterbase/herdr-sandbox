@@ -3,6 +3,8 @@
 const launch = String.raw`
 if [ "$1" = codex ]; then
   (codex login status >/dev/null 2>&1 || codex login --device-auth) && "$@"
+elif [ "$1" = cluster ]; then
+  (test -s "$HOME/.cluster/auth.json" || cluster login --device) && "$@"
 else
   "$@"
 fi
