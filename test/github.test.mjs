@@ -63,9 +63,9 @@ test("GitHub clone requests write access without another prompt and switching so
           options.find((o) => o.value === "github")?.label.startsWith("●")
         ) {
           assert.equal(config.requireFullDetails, true);
-          assert.match(
-            config.launch.summary.flat().join(" "),
-            /org\/demo · Read & write · default branch · no local edits/,
+          assert.deepEqual(
+            config.launch.summary.find(([label]) => label === "GitHub"),
+            ["GitHub", "org/demo · Read & write"],
           );
         }
         const next = answers.shift();

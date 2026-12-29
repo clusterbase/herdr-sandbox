@@ -88,15 +88,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
           ? "Local Codex login · saved in Sandbox"
           : "Local Claude Code login";
     const summary = [
-      ...(github
-        ? [
-            [
-              "GitHub",
-              github.repository +
-                " · Read & write · default branch · no local edits",
-            ],
-          ]
-        : []),
+      ...(github ? [["GitHub", github.repository + " · Read & write"]] : []),
       ...(agent
         ? [
             ...(offer ? [] : [["Login", login]]),
