@@ -88,9 +88,9 @@ Desktop and saved images need access to `assets.cluster.app` for Build or the np
 
 Choose **Clone from GitHub** to work with a real remote and history. This option appears for a Git worktree with a standard GitHub HTTPS or SSH `origin` on a default image. Herdr clones the remote default branch into `/workspace/project`. Local edits stay on your computer. Choose **Copy current worktree** instead to work on those edits.
 
-**Clone from GitHub requests read and write access automatically.** Herdr checks the GitHub App installation and your push permission before creating a Sandbox. If prompted, select **Connect GitHub ↗** to open **Settings → Account** in the Clusterbase Console. Link your GitHub account, grant the Clusterbase GitHub App access to the repository, then return to Herdr and select **Check access again**. Repository permissions and branch rules still apply.
+On default images, select **GitHub account** to use your linked GitHub account with a copied worktree or empty workspace. **Clone from GitHub** also enables this setting. Check the account shown before starting. If prompted, link GitHub in **Settings → Account** in the Clusterbase Console and select **Check access again**.
 
-**Organization members with guest access can read the checkout and push changes, including through existing terminals.** If renewal fails, choose **Continue without renewal** to recover work. This stops refresh for that connection. A previous grant may still be valid until expiry.
+**Everyone who can run commands in this Sandbox can use your personal GitHub permissions.** Programs and organization members can use Git and `gh` across all repositories the linked token permits, including repositories other than the checkout. Turning off GitHub in the launcher also deselects cloning. Each new Sandbox starts with GitHub off.
 
 Inside a writable checkout you can publish a branch and open a PR.
 
@@ -101,7 +101,7 @@ git push -u origin HEAD
 gh pr create --fill
 ```
 
-Git and `gh` use a temporary GitHub App grant for this one repository. Commits use the linked login and a GitHub noreply address. The plugin does not copy local GitHub credentials or SSH keys. Programs in the Sandbox can use the grant. Herdr requests renewal while connected and on resume. Detaching stops renewal but does not revoke an existing grant.
+Clusterbase delivers and refreshes credentials independently of Herdr, including while detached. The plugin does not copy local GitHub credentials or SSH keys. Unlinking GitHub, switching GitHub accounts, or leaving the organization withdraws the credential at the next successful refresh. A replacement account requires a new launch. Revoke access at GitHub to invalidate copies. Existing repository-scoped sessions do not gain personal access on resume. Use a new Sandbox to enable it.
 
 ## Copy a worktree and pull changes
 
