@@ -15,6 +15,12 @@ contexts = ["workspace", "pane"]
 command = ["node", "src/action.mjs"]
 
 [[actions]]
+id = "cluster"
+title = "Clusterbase: Cluster Build"
+contexts = ["workspace", "pane"]
+command = ["node", "src/action.mjs"]
+
+[[actions]]
 id = "codex"
 title = "Clusterbase: Codex"
 contexts = ["workspace", "pane"]

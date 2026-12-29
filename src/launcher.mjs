@@ -6,6 +6,7 @@ import { hasClaudeLogin } from "./adapters/claude-code.mjs";
 
 export const labels = {
   open: "Open Sandbox",
+  cluster: "Cluster Build",
   codex: "Codex",
   claude: "Claude Code",
   shell: "Shell",
@@ -29,6 +30,7 @@ async function edit(field, settings, choose, ui) {
 }
 
 const descriptions = {
+  cluster: "Choose a model inside Build",
   codex: "OpenAI coding agent",
   claude: "Anthropic coding agent",
   shell: "Open an interactive terminal",
@@ -38,9 +40,9 @@ const descriptions = {
 export async function picker(choose, ui, values) {
   let initial = values.last;
   for (;;) {
-    const options = ["codex", "claude", "shell", "sessions"].map((value) => {
+    const options = ["codex", "claude", "cluster", "shell", "sessions"].map((value) => {
       const { model, effort } = values[value] || {};
-      const cells = ["shell", "sessions"].includes(value)
+      const cells = ["cluster", "shell", "sessions"].includes(value)
         ? undefined
         : [model || "default", effort || "default"];
       const hint =
@@ -64,9 +66,10 @@ export async function picker(choose, ui, values) {
 export async function configure(action, choose, template, ui, defaults = {}) {
   const settings = { ...defaults };
   const agent = action !== "shell";
+  const configurable = action === "codex" || action === "claude";
   const localAvailable =
     !template &&
-    agent &&
+    configurable &&
     !!ui.root &&
     (action === "codex" ? await hasCodexLogin() : hasClaudeLogin());
   let environment;
@@ -80,7 +83,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
     let share = canShare && !!settings.share;
     const offer = canShare && settings.share === undefined;
     let login =
-      action === "codex" ? "Device sign-in" : "Sign in inside Sandbox";
+      action !== "claude" ? "Device sign-in" : "Sign in inside Sandbox";
     if (offer) login = "Local login available";
     if (share)
       login =
@@ -112,7 +115,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
     const options = configuring
       ? [
           { value: "done", label: "Done" },
-          ...(agent
+          ...(configurable
             ? [
                 {
                   value: "model",
@@ -141,7 +144,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
                 },
               ]
             : []),
-          ...(agent
+          ...(configurable
             ? [
                 {
                   value: "configure",

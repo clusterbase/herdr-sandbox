@@ -164,6 +164,18 @@ test("an unexpected handshake never receives credentials", async (t) => {
   );
   assert.deepEqual(f.writes, []);
 });
+test("Cluster Build uses guest device login and returns to the sandbox shell", async () => {
+  const f = fixture();
+  await f.launch("cluster", ["new"]);
+  assert.deepEqual(f.creates, [{ system: "coding-agents" }]);
+  const { args } = f.starts[0][1];
+  assert.deepEqual(args.slice(2), [
+    "Cluster Build", "cluster", "--trust-workspace", "--dangerously-skip-approvals",
+  ]);
+  assert.match(args[1], /cluster login --device/);
+  assert.match(args[1], /exec \/bin\/sh -i/);
+  assert.deepEqual(f.writes, []);
+});
 test("Claude uses the shared image and its own login", async () => {
   const f = fixture();
   await f.launch("claude", ["new"]);
@@ -178,8 +190,8 @@ test("missing tools do not trigger installation", async () => {
   assert.deepEqual(f.starts, []);
 });
 
-test("a shared template with both tools needs no installation or local credentials", async () => {
-  for (const agent of ["codex", "claude"]) {
+test("a shared template with all three tools needs no installation or local credentials", async () => {
+  for (const agent of ["codex", "claude", "cluster"]) {
     const f = fixture();
     await f.launch(agent, ["new"], "team-agents");
     assert.deepEqual(f.creates, [{ name: "team-agents" }]);
@@ -216,10 +228,10 @@ test("Codex model and effort reach device and shared logins as arguments", async
 test("agent exit hands the same directory to a working shell until exit", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "herdr-agent-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  for (const agent of ["codex", "claude"]) {
+  for (const agent of ["codex", "claude", "cluster"]) {
     await writeFile(
       join(dir, agent),
-      '#!/bin/sh\nif [ "$1" = login ]; then exit 0; fi\necho agent-finished\nexit 7\n',
+      '#!/bin/sh\nif [ "$1" = login ]; then echo "$@"; exit 0; fi\necho agent-finished\nexit 7\n',
       { mode: 0o700 },
     );
     const f = fixture();
@@ -242,7 +254,9 @@ test("agent exit hands the same directory to a working shell until exit", async 
       /agent-finished[\s\S]*status 7[\s\S]*shell-ready/,
     );
     assert.ok(result.stdout.includes(dir));
-    if (agent === "codex") {
+    if (agent === "cluster") {
+      assert.match(result.stdout, /login --device/);
+    } else if (agent === "codex") {
       const config = await readFile(join(dir, ".codex", "config.toml"), "utf8");
       assert.ok(config.includes('[projects."' + dir + '"]'));
     } else {

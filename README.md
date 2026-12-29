@@ -1,6 +1,6 @@
 # Clusterbase Sandbox for Herdr
 
-Run a shell, Codex or Claude Code in a remote Clusterbase Sandbox. Detach from a pane and reconnect to the same process from Herdr.
+Run a shell, Cluster Build, Codex or Claude Code in a remote Clusterbase Sandbox. Detach from a pane and reconnect to the same process from Herdr.
 
 ## Install
 
@@ -26,6 +26,8 @@ Run one of these commands from your project directory, inside Herdr or in a stan
 
 `sbx` is short for `sandbox`. Naming a harness skips the picker. You can still review files and sign-in options before starting.
 
+For **Cluster Build**, run `ccp sbx open` and choose **Cluster Build**. You can also run `herdr plugin action invoke cluster --plugin clusterbase.sandbox` inside Herdr. Follow the device sign-in prompt on first launch. Build keeps its login inside the sandbox and handles model selection in its own UI. The plugin leaves your local Build credentials on your machine.
+
 In Herdr, you can also choose **Clusterbase: Open Sandbox** or run `herdr plugin action invoke open --plugin clusterbase.sandbox`. The pane fills the current tab. Closing it returns you to the original pane.
 
 ## Set up a keyboard shortcut
@@ -48,7 +50,7 @@ herdr config check && herdr server reload-config
 
 Press **Ctrl+B**, release both keys, then press **Shift+S**. If you changed your Herdr prefix to **Ctrl+A**, press **Ctrl+A**, release, then **Shift+S**.
 
-To skip the picker, replace `clusterbase.sandbox.open` in the block with `clusterbase.sandbox.codex`, `clusterbase.sandbox.claude` or `clusterbase.sandbox.shell`, then reload. Use `clusterbase.sandbox.sessions` for saved sessions.
+To skip the picker, replace `clusterbase.sandbox.open` in the block with `clusterbase.sandbox.cluster`, `clusterbase.sandbox.codex`, `clusterbase.sandbox.claude` or `clusterbase.sandbox.shell`, then reload. Use `clusterbase.sandbox.sessions` for saved sessions.
 
 If the shortcut does nothing, run `herdr plugin action invoke open --plugin clusterbase.sandbox` in Herdr. If the picker opens, check your prefix and look for a conflicting shortcut. Otherwise, run `herdr plugin list` and check that `clusterbase.sandbox` is enabled.
 
@@ -62,13 +64,13 @@ The plugin asks CCP for your current organization and requests credentials on de
 
 Review the workspace and sign-in method before starting. Production runtime is billed per second. Default Sandboxes auto-pause after 15 idle minutes and have no expiry. Paused storage is billed separately.
 
-**Sandbox agents skip command approvals by default.** The launcher passes `--dangerously-bypass-approvals-and-sandbox` to Codex and `--dangerously-skip-permissions` to Claude Code. This applies to new processes, including restarts. Attaching keeps the running process’s settings. Only launch trusted worktrees. Agents can execute commands and access guest credentials and network resources without asking. The launcher marks the selected guest directory as trusted for the chosen agent. This is `/workspace/project` for copied files or `/workspace` for a fresh start. Project settings and hooks may run automatically. Sign-in, onboarding and Claude’s bypass-mode warning can still appear.
+**Sandbox agents skip command approvals by default.** The launcher passes `--dangerously-bypass-approvals-and-sandbox` to Codex, `--trust-workspace --dangerously-skip-approvals` to Cluster Build and `--dangerously-skip-permissions` to Claude Code. This applies to new processes, including restarts. Attaching keeps the running process’s settings. Only launch trusted worktrees. Agents can execute commands and access guest credentials and network resources without asking. The launcher marks the selected guest directory as trusted for the chosen agent. This is `/workspace/project` for copied files or `/workspace` for a fresh start. Project settings and hooks may run automatically. Sign-in, onboarding and Claude’s bypass-mode warning can still appear.
 
-Trust is written in the guest account’s configuration. Explicit existing trust decisions are preserved. Custom images need Python 3.11+ for automatic trust.
+Build trusts the workspace for the launched process. Codex and Claude Code store trust in the guest account’s configuration. Explicit existing trust decisions are preserved. Custom images need Python 3.11+ for automatic trust.
 
 Claude Code and its follow-up shell run as `cluster-codex` on the default image. A custom image starting as root must provide that user and group and `/usr/bin/setpriv`.
 
-Codex and Claude Code use the shared `coding-agents` image. Shell uses `development`. The optional `CLUSTERBASE_SANDBOX_TEMPLATE` override selects a named template with a 24-hour deadline and requires the CLI to be installed there.
+Cluster Build, Codex and Claude Code use the shared `coding-agents` image. Shell uses `development`. The optional `CLUSTERBASE_SANDBOX_TEMPLATE` override selects a named template with a 24-hour deadline and requires the CLI to be installed there.
 
 ## Choose an environment
 
@@ -80,7 +82,7 @@ Open **Environment** on the launch screen. The choice applies only to this new S
 
 Herdr uses the selected Build image with **Copy current worktree** or **Start from scratch**. It skips saved repositories and uses guest sign-in. Startup runs once after workspace setup, before the agent starts, with a ten-minute timeout. For copied files, set the script directory to `/workspace/project` in Build. If startup fails, use **Resume session → Open recovery shell** to inspect the machine or delete it. Custom builds expire after 24 hours.
 
-Desktop and saved images need access to the npm registry if the selected CLI is missing. Herdr verifies the downloaded Linux x64 archive before installing the CLI in the guest. The template override skips the environment picker.
+Desktop and saved images need access to `assets.cluster.app` for Build or the npm registry for Codex and Claude Code if the selected CLI is missing. Herdr verifies the downloaded Linux x64 archive before installing the CLI in the guest. The template override skips the environment picker.
 
 ## Clone from GitHub
 

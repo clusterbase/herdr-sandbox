@@ -1,4 +1,5 @@
 import { startClaudeCode } from "./adapters/claude-code.mjs";
+import { startInShell } from "./adapters/agent-shell.mjs";
 import { startCodex } from "./adapters/codex.mjs";
 
 export class AgentSetupError extends Error {}
@@ -40,9 +41,14 @@ export async function startAgent(
   if (check.stdout?.trim() === "cluster-codex") options.runAs = "cluster-codex";
   if (check.exitCode !== 0) {
     throw new AgentSetupError(
-      `${agent} is missing. Choose the default image for both CLIs.`,
+      `${agent} is missing. Choose a Sandbox image with this CLI installed.`,
     );
   }
+  if (agent === "cluster")
+    return startInShell(box, options, "Cluster Build", "cluster", [
+      "--trust-workspace",
+      "--dangerously-skip-approvals",
+    ]);
   if (agent === "claude") return startClaudeCode(box, options, settings, share);
   if (agent === "codex") return startCodex(box, options, settings);
   throw new AgentSetupError("Unknown harness.");
