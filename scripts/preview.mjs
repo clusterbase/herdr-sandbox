@@ -1,3 +1,5 @@
+import { resolveOrg } from "../src/ccp.mjs";
+import { buildEnvironments, consolePrompt } from "../src/environments.mjs";
 import { configure, labels, picker } from "../src/launcher.mjs";
 import { screen } from "../src/screen.mjs";
 import { gitRoot } from "../src/worktree.mjs";
@@ -34,7 +36,10 @@ const ui = {
 };
 const values = {};
 const action = process.argv[2] || (await picker(ui.choose, ui, values));
-if (action === "sessions") console.log("No saved sessions in preview.");
+if (action === "link") {
+  const org = await resolveOrg(() => false);
+  await consolePrompt(ui.choose, buildEnvironments(org).consoleUrl, false);
+} else if (action === "sessions") console.log("No saved sessions in preview.");
 else if (action && ["shell", "cluster", "codex", "claude"].includes(action)) {
   const plan = await configure(
     action,

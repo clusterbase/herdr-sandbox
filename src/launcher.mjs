@@ -30,39 +30,26 @@ async function edit(field, settings, choose, ui) {
 }
 
 const descriptions = {
-  cluster: "Choose a model inside Build",
   codex: "OpenAI coding agent",
   claude: "Anthropic coding agent",
+  cluster: "Choose a model inside Build",
   shell: "Open an interactive terminal",
   sessions: "Reconnect or manage saved sandboxes",
 };
 
-export async function picker(choose, ui, values) {
-  let initial = values.last;
-  for (;;) {
-    const options = ["codex", "claude", "cluster", "shell", "sessions"].map((value) => {
-      const { model, effort } = values[value] || {};
-      const cells = ["cluster", "shell", "sessions"].includes(value)
-        ? undefined
-        : [model || "default", effort || "default"];
-      const hint =
-        [model, effort && effort + " effort"].filter(Boolean).join(" · ") ||
-        descriptions[value];
-      return { value, label: labels[value], cells, hint };
-    });
-    const result = await choose(
-      "Clusterbase Sandbox  /  " + ui.workspace,
-      options,
-      {
-        initial,
-        grid: true,
-      },
-    );
-    if (!result || typeof result === "string") return result;
-    initial = result.action;
-    await edit(result.field, (values[initial] ??= {}), choose, ui);
-  }
+export function picker(choose, ui, values) {
+  const options = Object.entries(descriptions).map(([value, hint]) => ({
+    value,
+    label: labels[value],
+    hint,
+  }));
+  return choose("Clusterbase Sandbox  /  " + ui.workspace, options, {
+    initial: values.last,
+    harness: true,
+    footer: "↑↓ Move   Enter Select   Esc Cancel",
+  });
 }
+
 export async function configure(action, choose, template, ui, defaults = {}) {
   const settings = { ...defaults };
   const agent = action !== "shell";

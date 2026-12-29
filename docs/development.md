@@ -13,6 +13,8 @@ Run `npm run preview` or `npm run preview -- codex` to try the launcher with sam
 
 Run `npm run preview -- codex --github-setup` in a GitHub worktree to simulate a missing connection. Select **Clone from GitHub**, **Connect GitHub ↗**, then **Check access again**. The preview never opens a browser.
 
+Run `npm run preview -- link` to test the Console link and clipboard forwarding for your current CCP organization. This requires a configured CCP login and organization.
+
 ## Entry points
 
 [The plugin manifest](../herdr-plugin.toml) runs [action.mjs](../src/action.mjs) for every action. The action opens the zoomed terminal through [pane.mjs](../src/pane.mjs).
