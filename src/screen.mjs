@@ -8,6 +8,19 @@ function wrap(lines, width) {
   const chunks = new RegExp(".{1," + width + "}", "gu");
   return lines.flatMap((line) => clean(line).match(chunks) ?? []);
 }
+const consoleUrl =
+  /^https:\/\/console\.clusterbase\.ai\/console\/[^\s\p{Cc}\p{Cf}]+$/u;
+const hyperlink = (url, text) => `\x1b]8;;${url}\x1b\\${text}\x1b]8;;\x1b\\`;
+
+export function detailLines(info, width, full) {
+  if (!full) return info.map((line) => clean(line).slice(0, width));
+  return info.flatMap((line) => {
+    const parts = wrap([line], width);
+    if (!consoleUrl.test(line)) return parts;
+    // Herdr renders each row independently. Bind every fragment to the full URL.
+    return parts.map((part) => hyperlink(line, part));
+  });
+}
 const dim = (s) => styleText("dim", s);
 const depth = process.stdout.getColorDepth?.() ?? 1;
 
@@ -21,19 +34,10 @@ function fit(value, limit) {
   );
 }
 
-function menuRow(option, active, width, nameWidth, column = 0) {
+function menuRow(option, active, width, nameWidth) {
   const label = (option.key ? "[" + option.key + "] " : "") + option.label;
-  let hint = option.hint || "";
+  const hint = option.hint || "";
   const hintWidth = width - nameWidth - 4;
-  if (column && hintWidth >= 30) {
-    const [model, effort] = option.cells;
-    const field = (value, index) =>
-      column === index ? "[" + value + "]" : value;
-    const suffix = "   Effort " + field(effort, 2);
-    const room =
-      hintWidth - "Model ".length - suffix.length - (column === 1 ? 2 : 0);
-    hint = "Model " + field(fit(model, room).trimEnd(), 1) + suffix;
-  }
   const showHint = hint && hintWidth >= 10;
   const name =
     (active ? "› " : "  ") + fit(label, showHint ? nameWidth : width - 2);
@@ -77,21 +81,6 @@ function frame(title, lines, launch) {
     [heading, "", ...lines].map((line) => pad + line).join("\n")
   );
 }
-function harnessPicker(title, options, row, column) {
-  const width = screenWidth();
-  const lines = options.map((option, i) =>
-    menuRow(option, i === row, width, 16, i === row ? column : 0),
-  );
-  const edit = options[row].cells ? "   ←→ Configure" : "";
-  const verb = column ? "Edit" : "Select";
-  return frame(title, [
-    ...lines,
-    "",
-    dim(
-      ("↑↓ Move" + edit + "   Enter " + verb + "   Esc Cancel").slice(0, width),
-    ),
-  ]);
-}
 export function screen(workspace) {
   async function choose(
     message,
@@ -99,9 +88,10 @@ export function screen(workspace) {
     {
       initial,
       details = [],
+      consoleLink,
       launch,
       footer = "",
-      grid = false,
+      harness = false,
       requireFullDetails = false,
     } = {},
   ) {
@@ -109,46 +99,9 @@ export function screen(workspace) {
     const [heading, ...notes] = message.split("\n");
     const info = [...details, ...notes].filter(Boolean);
 
-    if (grid && process.stdout.columns >= 65) {
-      let row = Math.max(
-          0,
-          options.findIndex((o) => o.value === initial),
-        ),
-        column = 0;
-      const prompt = new Prompt(
-        {
-          render() {
-            if (this.state === "submit" || this.state === "cancel") return "";
-            return harnessPicker(heading, options, row, column);
-          },
-        },
-        false,
-      );
-      prompt.on("cursor", (direction) => {
-        if (["up", "down"].includes(direction)) {
-          row =
-            (row + options.length + (direction === "up" ? -1 : 1)) %
-            options.length;
-          column = 0;
-        }
-        if (options[row].cells && ["left", "right"].includes(direction))
-          column = (column + (direction === "left" ? 2 : 1)) % 3;
-      });
-      prompt.on("key", (_, key) => {
-        if (key.name === "tab" && options[row].cells) column = (column + 1) % 3;
-      });
-      const answer = await prompt.prompt();
-      clear();
-      if (isCancel(answer)) return;
-      return column
-        ? {
-            action: options[row].value,
-            field: column === 1 ? "model" : "effort",
-          }
-        : options[row].value;
-    }
     let clipped = false;
-    const menu = new SelectPrompt({
+    // SelectPrompt also moves the selection on left/right.
+    const config = {
       options,
       initialValue: initial,
       render() {
@@ -156,9 +109,11 @@ export function screen(workspace) {
         const width = screenWidth();
         const visible = launch
           ? launchSummary(launch.summary, width, requireFullDetails)
-          : (requireFullDetails ? wrap(info, width) : info).map((line) =>
-              clean(line).slice(0, width),
-            );
+          : detailLines(info, width, requireFullDetails);
+        if (consoleLink && consoleUrl.test(consoleLink)) {
+          const label = width >= 21 ? "Clusterbase Console ↗" : "Console ↗";
+          visible.unshift(hyperlink(consoleLink, `\x1b[4;94m${label}\x1b[0m`));
+        }
         const rows = Math.max(1, process.stdout.rows - visible.length - 7);
         clipped =
           requireFullDetails &&
@@ -166,7 +121,8 @@ export function screen(workspace) {
             options.some((o) => o.label.length + 3 > width));
         if (clipped) return frame("Enlarge pane", ["Esc to go back"]);
 
-        const start = Math.max(0, this.cursor - rows + 1);
+        const cursor = this.cursor;
+        const start = Math.max(0, cursor - rows + 1);
         // Section titles are decoration. Keep every row reachable in short panes.
         const sections = options.filter((o) => o.section).length;
         const grouped = options.length + sections * 2 - 1 <= rows;
@@ -176,7 +132,7 @@ export function screen(workspace) {
             ...(grouped && option.section
               ? [...(i ? [""] : []), dim(option.section)]
               : []),
-            menuRow(option, start + i === this.cursor, width, grid ? 16 : 24),
+            menuRow(option, start + i === cursor, width, harness ? 16 : 24),
           ]);
         return frame(
           heading,
@@ -192,7 +148,23 @@ export function screen(workspace) {
           launch,
         );
       },
-    });
+    };
+    if (harness) {
+      const menu = new Prompt(config, false);
+      menu.cursor = Math.max(
+        0,
+        options.findIndex((o) => o.value === initial),
+      );
+      menu.on("cursor", (direction) => {
+        if (direction !== "up" && direction !== "down") return;
+        const step = direction === "up" ? -1 : 1;
+        menu.cursor = (menu.cursor + options.length + step) % options.length;
+      });
+      const result = await menu.prompt();
+      clear();
+      return isCancel(result) ? undefined : options[menu.cursor].value;
+    }
+    const menu = new SelectPrompt(config);
     menu.on("key", (char, key) => {
       if (!char || key.ctrl || key.meta) return;
       const idx = options.findIndex((o) => o.key === char);

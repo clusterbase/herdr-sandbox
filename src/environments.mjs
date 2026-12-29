@@ -96,6 +96,43 @@ function unavailable(recipe) {
     return "Invalid startup directory";
 }
 
+export async function consolePrompt(
+  choose,
+  url,
+  opened,
+  output = process.stdout,
+) {
+  let showUrl = false;
+  let sent = false;
+  for (;;) {
+    const action = await choose(
+      opened
+        ? "Refresh after saving in Clusterbase Console"
+        : "Manage environments",
+      [
+        { value: "copy", label: "Copy link" },
+        { value: "refresh", label: "Refresh environments" },
+        { value: "url", label: showUrl ? "Hide URL" : "Show full URL" },
+      ],
+      {
+        initial: opened || sent ? "refresh" : "copy",
+        consoleLink: opened ? undefined : url,
+        details: showUrl ? [url] : sent ? ["Paste in your local browser."] : [],
+        requireFullDetails: showUrl,
+      },
+    );
+    if (action === "copy") {
+      // Herdr forwards OSC 52 through SSH. Only write on an explicit selection.
+      output.write(`\x1b]52;c;${Buffer.from(url).toString("base64")}\x07`);
+      sent = true;
+    } else if (action === "url") {
+      showUrl = !showUrl;
+    } else {
+      return action;
+    }
+  }
+}
+
 export async function pickEnvironment(ui, choose, current) {
   let rows, loadError;
   for (;;) {
@@ -181,16 +218,7 @@ export async function pickEnvironment(ui, choose, current) {
         continue;
       }
       const opened = openConsole(url);
-      const next = await choose(
-        opened
-          ? "Refresh after saving in Clusterbase Console"
-          : "Open this link in your browser",
-        [
-          { value: "refresh", label: "Refresh environments" },
-          { value: "back", label: "Back" },
-        ],
-        { details: opened ? [] : [url], requireFullDetails: !opened },
-      );
+      const next = await consolePrompt(choose, url, opened);
       if (next === "refresh") rows = undefined;
       continue;
     }

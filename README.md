@@ -58,7 +58,7 @@ If the shortcut does nothing, run `herdr plugin action invoke open --plugin clus
 
 When there’s a matching Sandbox for this worktree, choose **Resume** or **Start new Sandbox**. **Resume session** in the picker opens the full saved list.
 
-Use **↑↓** to choose a harness, **←→** to select a model or effort cell and **Enter** to edit or select. On narrow terminals, use **Configure** on the launch screen. Settings are saved by worktree and CCP organization. **Esc** backs out.
+Use **↑↓** to choose a harness and **Enter** to select it. For Codex and Claude Code, use **Configure** on the launch screen to set the model and reasoning effort. Settings are saved by worktree and CCP organization. **Esc** backs out.
 
 The plugin asks CCP for your current organization and requests credentials on demand. If setup is incomplete, the pane offers to run `ccp auth login` or `ccp org use`. Choosing an organization saves your CCP default. No token export or Herdr restart is needed. The SDK connects to production.
 
@@ -78,7 +78,7 @@ Open **Environment** on the launch screen. The choice applies only to this new S
 
 - **Default** starts a terminal with the usual coding tools. Choose this for GitHub cloning.
 - **Desktop + Blink** starts a graphical Sandbox. The terminal stays in Herdr. CCP opens a view-only desktop in your local browser. Detaching closes the viewer tunnel. Resuming opens another viewer. If the viewer expires after an hour, run `ccp sandbox desktop <sandbox-id>` again. This limit applies only to the viewer.
-- Saved environments from the current CCP organization appear directly below the built-in choices. Choose **Manage environments ↗** to create or edit environments in the console, then **Refresh environments** after saving. Select an owned environment and review its startup script before using it. Build any missing custom image in Build first. Published revisions must be opened in Build.
+- Saved environments from the current CCP organization appear directly below the built-in choices. Choose **Manage environments ↗** to create or edit environments in the console, then **Refresh environments** after saving. Over SSH, choose **Copy link** and paste it in your local browser. If your terminal blocks clipboard writes, choose **Show full URL**. Select an owned environment and review its startup script before using it. Build any missing custom image in Build first. Published revisions must be opened in Build.
 
 Herdr uses the selected Build image with **Copy current worktree** or **Start from scratch**. It skips saved repositories and uses guest sign-in. Startup runs once after workspace setup, before the agent starts, with a ten-minute timeout. For copied files, set the script directory to `/workspace/project` in Build. If startup fails, use **Resume session → Open recovery shell** to inspect the machine or delete it. Custom builds expire after 24 hours.
 

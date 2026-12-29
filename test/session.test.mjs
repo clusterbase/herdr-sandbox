@@ -172,10 +172,11 @@ test("Cluster Build uses its own model picker and guest login", async (t) => {
     client,
     "open",
     async (_, options, config) => {
-      if (config.grid) {
+      if (config.harness) {
         const build = options.find((o) => o.value === "cluster");
         assert.equal(build.label, "Cluster Build");
-        assert.equal(build.cells, undefined);
+        assert.ok(options.every((o) => !("cells" in o)));
+        assert.equal(config.footer, "↑↓ Move   Enter Select   Esc Cancel");
         return build.value;
       }
       assert.ok(!options.some((o) => ["configure", "local"].includes(o.value)));
