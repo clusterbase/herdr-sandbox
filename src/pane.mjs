@@ -86,12 +86,9 @@ async function run() {
         console.error("\r\n" + message),
       );
     }
-    const { code, interrupted, detached } = await bridge(
-      session.terminal,
-      session.attached,
-    ).finally(() => {
-      stopViewer?.();
-    });
+    const { code, interrupted, detached } = await bridge(session, ui).finally(
+      () => stopViewer?.(),
+    );
     if (process.stdin.isTTY && !process.stdin.readableEnded && !interrupted) {
       if (code) console.log("Program exited with code " + code);
       await finish(session, ui.choose, saved, ui, !!detached);

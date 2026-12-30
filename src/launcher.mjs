@@ -100,7 +100,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
         : []),
       template || environment?.template.name
         ? ["Template", (template || environment.name) + " · expires in 24h"]
-        : ["Auto-pause", "15 min idle · no expiry"],
+        : ["Auto-pause", "15 min idle when detached · no expiry"],
       ui.preview
         ? ["Preview", "Sample environments · no billing"]
         : [

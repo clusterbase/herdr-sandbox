@@ -115,6 +115,21 @@ test("status reads never wake a paused sandbox and pause requires confirmation",
   assert.equal(await calls(), "auth print-access-token\n".repeat(3));
 });
 
+test("active Sandbox records alone do not confirm a running VM", async (t) => {
+  await fixture(t, "echo fake-token");
+  const records = [
+    { status: "running", vm_status: "running" },
+    { status: "running", vm_status: "offline" },
+    { status: "running" },
+    { status: "destroying", vm_status: "paused" },
+  ];
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json(records.shift()),
+  );
+  for (const expected of ["running", "offline", "unknown", "destroying"])
+    assert.equal(await sandboxState("sbx_test"), expected);
+});
+
 test("production sandbox setup and credentials override inherited staging context", async (t) => {
   const previous = process.env.CCP_CONTEXT;
   process.env.CCP_CONTEXT = "staging";
