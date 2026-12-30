@@ -88,7 +88,7 @@ export function validateSandboxId(id) {
     throw new ChoiceError("Invalid Sandbox ID.");
 }
 
-export async function sandboxState(id, pause = false) {
+export async function sandboxState(id, pause = false, signal) {
   validateSandboxId(id);
   const response = await fetch(
     "https://api.clusterbase.dev/api/v1/sandboxes/" +
@@ -97,8 +97,8 @@ export async function sandboxState(id, pause = false) {
     {
       method: pause ? "POST" : "GET",
       redirect: "error",
-      headers: { Authorization: "Bearer " + (await accessToken()) },
-      signal: AbortSignal.timeout(pause ? 120000 : 10000),
+      headers: { Authorization: "Bearer " + (await accessToken(signal)) },
+      signal: signal ?? AbortSignal.timeout(pause ? 120000 : 10000),
     },
   );
   if (pause) {
@@ -110,5 +110,7 @@ export async function sandboxState(id, pause = false) {
   }
   if (!response.ok) return "unknown";
   const record = await response.json();
-  return record.vm_status === "paused" ? "paused" : record.status;
+  // An active Sandbox can have a paused or offline VM.
+  const state = record.status === "running" ? record.vm_status : record.status;
+  return state ?? "unknown";
 }

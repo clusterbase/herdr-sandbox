@@ -62,7 +62,7 @@ Use **↑↓** to choose a harness and **Enter** to select it. For Codex and Cla
 
 The plugin asks CCP for your current organization and requests credentials on demand. If setup is incomplete, the pane offers to run `ccp auth login` or `ccp org use`. Choosing an organization saves your CCP default. No token export or Herdr restart is needed. The SDK connects to production.
 
-Review the workspace and sign-in method before starting. Production runtime is billed per second. Default Sandboxes auto-pause after 15 idle minutes and have no expiry. Paused storage is billed separately.
+Review the workspace and sign-in method before starting. Production runtime is billed per second. Default Sandboxes have no expiry and auto-pause after 15 idle minutes. An attached terminal counts as activity even when you aren't typing. Detach with **Ctrl+]** to let the idle timer start, or choose **Pause Sandbox** to pause immediately. Paused storage is billed separately.
 
 **Sandbox agents skip command approvals by default.** The launcher passes `--dangerously-bypass-approvals-and-sandbox` to Codex, `--trust-workspace --dangerously-skip-approvals` to Cluster Build and `--dangerously-skip-permissions` to Claude Code. This applies to new processes, including restarts. Attaching keeps the running process’s settings. Only launch trusted worktrees. Agents can execute commands and access guest credentials and network resources without asking. The launcher marks the selected guest directory as trusted for the chosen agent. This is `/workspace/project` for copied files or `/workspace` for a fresh start. Project settings and hooks may run automatically. Sign-in, onboarding and Claude’s bypass-mode warning can still appear.
 
@@ -131,6 +131,8 @@ On **Resume**, Herdr can replace an expired or nearly expired borrowed Codex log
 Changing the launch preference does not erase existing guest credentials. Use `codex logout` in the guest to remove the login or delete the Sandbox. Herdr leaves a removed or replaced login alone. Older sessions that used a temporary login need a new Sandbox or a guest sign-in.
 
 **Ctrl+]** detaches and leaves the program running. **Ctrl+C** goes to the guest. **Resume session** lists only launches recorded since version 0.4 in this Herdr profile and CCP organization, by agent, workspace and start time. It saves the creation key in plugin state before launch for recovery. Older and unrelated Sandboxes remain accessible through CCP.
+
+If the terminal disconnects, Herdr checks the Sandbox without waking it. **Sandbox paused** means the VM is paused and your files and processes are saved. **Close** leaves it paused. **Resume session** wakes it and reconnects to the same terminal. If the pause cannot be confirmed, Herdr shows **Terminal disconnected** instead. Reconnecting can restart runtime billing.
 
 Choose **Resume** to attach or start the same program again if no terminal remains. **Stop terminal** ends a process and keeps the Sandbox. Both actions can wake a guest and resume runtime billing. Deletion requires separate confirmation. One controller can attach at a time. Reattachment requests a redraw. There is no scrollback replay. Attachments last up to one hour. Closing a pane never deletes the Sandbox.
 

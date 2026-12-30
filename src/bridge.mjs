@@ -1,5 +1,7 @@
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
+import { SandboxError } from "@clusterbase/sdk";
+import { ChoiceError } from "./session.mjs";
 
 export function dimensions(output) {
   const { rows, columns: cols } = output;
@@ -7,12 +9,82 @@ export function dimensions(output) {
   return { rows, cols };
 }
 
+// The PTY can close before the pause is committed. Only use inventory here,
+// since listing guest terminals can wake the VM and restart billing.
+async function disconnectedState(id, ui) {
+  const signal = AbortSignal.timeout(5000);
+  try {
+    for (const wait of [0, 300, 900]) {
+      if (wait) await delay(wait, undefined, { signal });
+      const state = await ui.state(id, false, signal);
+      if (state !== "running") return state;
+    }
+    return "running";
+  } catch {
+    return "unknown";
+  }
+}
+
+async function offerReconnect(id, ui) {
+  ui.progress("Checking Sandbox status…");
+  const state = await disconnectedState(id, ui);
+  const paused = state === "paused";
+  const options = [{ value: "close", label: "Close" }];
+  if (paused || state === "running" || state === "unknown") {
+    options.push({
+      value: "reconnect",
+      label: paused ? "Resume session" : "Reconnect",
+      hint: paused ? "Wake Sandbox and resume billing" : "May resume billing",
+    });
+  }
+  const message =
+    {
+      paused: "Your files and processes are saved.",
+      running: "Sandbox status · running",
+      unknown: "Could not confirm Sandbox status.",
+    }[state] ?? "Sandbox status · " + state;
+  return ui.choose(
+    paused ? "Sandbox paused" : "Terminal disconnected",
+    options,
+    {
+      details: [message],
+      footer: "↑↓ Move   Enter Select   Esc Close",
+    },
+  );
+}
+
 export async function bridge(
-  terminal,
-  attach,
+  { box, terminal, attached },
+  ui,
   input = process.stdin,
   output = process.stdout,
 ) {
+  for (;;) {
+    try {
+      return await forward(terminal, attached, input, output);
+    } catch (error) {
+      if (!(error instanceof SandboxError) || input.readableEnded) throw error;
+    }
+    if ((await offerReconnect(box.id, ui)) !== "reconnect")
+      return { code: 0, interrupted: true };
+
+    ui.progress("Reconnecting…");
+    // Only reattach the original PTY. Never start a duplicate program.
+    try {
+      terminal = await box.terminals.attach(terminal.id);
+    } catch (error) {
+      if (!(error instanceof SandboxError)) throw error;
+      throw new ChoiceError(
+        "Could not reconnect. Open Resume session to check available terminals.",
+        { cause: error },
+      );
+    }
+    output.write("\x1b[H\x1b[2JReconnected · Ctrl+] for Sandbox options\r\n");
+    attached = true;
+  }
+}
+
+async function forward(terminal, attach, input, output) {
   const raw = input.isRaw;
   const stopped = new AbortController();
   let failure;
@@ -80,7 +152,7 @@ export async function bridge(
       });
       // Allow the TUI to observe the changed width before restoring it.
       // Back-to-back SIGWINCH notifications can collapse into one.
-      await delay(250);
+      await delay(250, undefined, { signal: stopped.signal });
     }
     output.on("resize", resize);
     // Selection, provisioning and attachment may all outlast a pane resize.
@@ -88,17 +160,16 @@ export async function bridge(
     for await (const event of terminal) {
       if (event.type === "exit")
         return { code: event.exitCode, interrupted: false };
-      if (!output.write(event.data)) {
-        try {
-          await once(output, "drain", { signal: stopped.signal });
-        } catch (error) {
-          if (!stopped.signal.aborted) throw error;
-          break;
-        }
-      }
+      if (!output.write(event.data))
+        await once(output, "drain", { signal: stopped.signal });
     }
-    if (failure) throw failure;
-    return { code, interrupted: code !== 0, detached: true };
+  } catch (error) {
+    // Local detach can cancel an in-flight resize, redraw delay or drain.
+    if (
+      !stopped.signal.aborted ||
+      !(error instanceof SandboxError || error.name === "AbortError")
+    )
+      throw error;
   } finally {
     stopped.abort();
     input.off("data", send);
@@ -116,4 +187,6 @@ export async function bridge(
     // Reset origin and scroll margins, then start the local menu on a clean screen.
     output.write("\x1b[?6l\x1b[r\x1b[H\x1b[2J");
   }
+  if (failure) throw failure;
+  return { code, interrupted: code !== 0, detached: true };
 }
