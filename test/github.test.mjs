@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { githubOrigin } from "../src/worktree.mjs";
 import { configure } from "../src/launcher.mjs";
-import { prepareGitHub, renewGitHub } from "../src/github.mjs";
+import { prepareGitHub } from "../src/github.mjs";
 
 function repo(t) {
   const root = mkdtempSync(join(tmpdir(), "github-herdr-"));
@@ -44,32 +44,25 @@ test("only recognize plain GitHub origins and discard transport details", (t) =>
     assert.equal(githubOrigin(root), name);
   }
 });
-test("GitHub clone requests write access without another prompt and switching source clears it", async (t) => {
-  const ui = setupGitHub(t, [
-    Response.json({ repository: "org/demo", installation_id: 7 }),
-    Response.json({ repository: "org/demo", installation_id: 7 }),
-  ]);
+test("personal access is independent of workspace source and never saved as a preference", async (t) => {
+  const ui = setupGitHub(
+    t,
+    Array.from({ length: 4 }, () =>
+      Response.json({ user_info: { id: 7, login: "octocat" } }),
+    ),
+  );
   const start = (...answers) =>
     configure(
       "shell",
-      async (title, options, config) => {
-        assert.match(title, /^New Sandbox/);
-        if (answers[0] === "github") {
-          assert.doesNotMatch(
-            config.launch.summary.flat().join(" "),
-            /Read & write/,
-          );
-        } else if (
-          options.find((o) => o.value === "github")?.label.startsWith("●")
-        ) {
-          assert.equal(config.requireFullDetails, true);
-          assert.deepEqual(
-            config.launch.summary.find(([label]) => label === "GitHub"),
-            ["GitHub", "org/demo · Read & write"],
-          );
-        }
+      async (_, options, config) => {
         const next = answers.shift();
         assert.ok(options.some((o) => o.value === next));
+        if (next === "new" && config.requireFullDetails) {
+          assert.match(
+            config.launch.summary.flat().join(" "),
+            /octocat.*Everyone in this Sandbox/,
+          );
+        }
         return next;
       },
       undefined,
@@ -78,13 +71,20 @@ test("GitHub clone requests write access without another prompt and switching so
   const plan = await start("github", "new");
   assert.deepEqual(plan.github, {
     repository: "org/demo",
-    access: "write",
+    id: 7,
+    login: "octocat",
   });
   assert.equal(plan.settings.github, undefined);
   assert.equal(plan.files, undefined);
-  assert.equal((await start("github", "empty", "new")).github, undefined);
+  const empty = await start("github", "empty", "new");
+  assert.deepEqual(empty.github, { id: 7, login: "octocat" });
+  assert.equal(empty.files, undefined);
+  const copy = await start("account", "new");
+  assert.ok(copy.files);
+  assert.deepEqual(copy.github, { id: 7, login: "octocat" });
+  assert.equal((await start("account", "account", "new")).github, undefined);
   assert.equal((await start("new")).github, undefined);
-  assert.equal(globalThis.fetch.mock.callCount(), 2);
+  assert.equal(globalThis.fetch.mock.callCount(), 4);
 });
 function setupGitHub(t, responses, browser = "exit 0") {
   const { root, git } = repo(t);
@@ -110,8 +110,8 @@ test("missing GitHub login opens the active account and retries before launch", 
   const ui = setupGitHub(
     t,
     [
-      Response.json({ error: "github_not_linked" }, { status: 403 }),
-      Response.json({ repository: "Org/Demo", installation_id: 7 }),
+      Response.json({}, { status: 404 }),
+      Response.json({ user_info: { id: 7, login: "octocat" } }),
     ],
     'printf %s "$1" > "' + out + '"',
   );
@@ -122,7 +122,7 @@ test("missing GitHub login opens the active account and retries before launch", 
       const next = answers.shift();
       assert.ok(options.some((o) => o.value === next));
       if (next === "account") {
-        assert.equal(title, "GitHub · org/demo");
+        assert.equal(title, "GitHub account");
         assert.equal(options[0].label, "Connect GitHub ↗");
       }
       if (next === "retry") assert.equal(config.initial, "retry");
@@ -135,16 +135,16 @@ test("missing GitHub login opens the active account and retries before launch", 
     readFileSync(out, "utf8"),
     "https://console.clusterbase.ai/console/org-one/settings/account",
   );
-  assert.deepEqual(plan.github, { repository: "org/demo", access: "write" });
+  assert.deepEqual(plan.github, {
+    repository: "org/demo",
+    id: 7,
+    login: "octocat",
+  });
   assert.equal(globalThis.fetch.mock.callCount(), 2);
 });
 
-test("installation denied shows a manual URL and Esc keeps the worktree", async (t) => {
-  const ui = setupGitHub(
-    t,
-    [Response.json({ error: "installation_forbidden" }, { status: 403 })],
-    "exit 1",
-  );
+test("failed account check shows a manual URL and Esc keeps the worktree", async (t) => {
+  const ui = setupGitHub(t, [Response.json({}, { status: 500 })], "exit 1");
   const answers = ["github", "account", undefined, "new"];
   const plan = await configure(
     "shell",
@@ -163,6 +163,21 @@ test("installation denied shows a manual URL and Esc keeps the worktree", async 
   );
   assert.equal(plan.github, undefined);
   assert.ok(plan.files);
+});
+
+test("a login without a stable GitHub account ID cannot enable sharing", async (t) => {
+  const ui = setupGitHub(t, [
+    Response.json({ user_info: { login: "octocat" } }),
+  ]);
+  const answers = ["account", undefined, "new"];
+  const plan = await configure(
+    "shell",
+    async () => answers.shift(),
+    undefined,
+    ui,
+  );
+  assert.equal(plan.github, undefined);
+  assert.equal(answers.length, 0);
 });
 
 test("unavailable GitHub check defaults to retry without creating a sandbox", async (t) => {
@@ -184,7 +199,7 @@ test("unavailable GitHub check defaults to retry without creating a sandbox", as
   assert.equal(answers.length, 0);
 });
 
-test("clone keeps upstream history and identity and renewal preserves guest edits", async (t) => {
+test("personal enrollment clones upstream history without embedding a token", async (t) => {
   const local = repo(t),
     upstream = repo(t);
   const env = {
@@ -205,12 +220,12 @@ test("clone keeps upstream history and identity and renewal preserves guest edit
       },
     },
   };
-  const entry = {
-    action: "codex",
-    github: { repository: "org/demo", access: "write" },
-  };
-  const grant = async () => ({ repository_id: "42", login: "octocat" });
-  entry.github = await prepareGitHub(box, entry, { initial: true, grant });
+  setupGitHub(t, [new Response(null, { status: 204 })]);
+  await prepareGitHub(box, "codex", {
+    repository: "org/demo",
+    id: 7,
+    login: "octocat",
+  });
   const git = (...args) => local.git("-C", "project", ...args).trim();
   assert.equal(
     git("remote", "get-url", "origin"),
@@ -221,40 +236,67 @@ test("clone keeps upstream history and identity and renewal preserves guest edit
     upstream.git("rev-parse", "HEAD").trim(),
   );
   assert.equal(git("config", "user.name"), "octocat");
-  writeFileSync(join(local.root, "project", "changes"), "new");
-  await prepareGitHub(box, entry, { grant });
+  assert.equal(git("config", "user.email"), "octocat@users.noreply.github.com");
   assert.equal(commands, 1);
-  assert.equal(git("status", "--porcelain"), "?? changes");
-  await assert.rejects(
-    prepareGitHub(box, entry, {
-      grant: async () => ({ repository_id: "99", login: "octocat" }),
-    }),
-    /changed/,
+  const [, options] = globalThis.fetch.mock.calls[0].arguments;
+  assert.deepEqual(options.body && JSON.parse(options.body), {
+    mode: "personal",
+    account_id: 7,
+  });
+});
+
+test("launching an empty personal shell enrolls once and skips cloning", async (t) => {
+  const ui = setupGitHub(t, [
+    Response.json({ user_info: { id: 7, login: "octocat" } }),
+    new Response(null, { status: 204 }),
+  ]);
+  const answers = ["empty", "account", "new"];
+  const saved = {
+    workspace: "demo",
+    entries: async () => [],
+    begin: async () => "key",
+    update: async () => {},
+  };
+  const box = {
+    id: "sbx_test",
+    waitUntilRunning: async () => {},
+    terminals: { start: async (_, opts) => opts.cwd },
+  };
+  const session = await selectTerminal(
+    { create: async () => box },
+    "shell",
+    async () => answers.shift(),
+    {},
+    undefined,
+    saved,
+    ui,
   );
+  assert.equal(session.terminal, "/workspace");
+  assert.deepEqual(session.entry.github, {
+    id: 7,
+    login: "octocat",
+    ready: true,
+  });
+  assert.equal(globalThis.fetch.mock.callCount(), 2);
+});
+
+test("Claude receives access only to the GitHub credential file without cloning", async (t) => {
+  setupGitHub(t, [new Response(null, { status: 204 })]);
+  const run = t.mock.fn(() => ({ exitCode: 0 }));
+  await prepareGitHub({ id: "sbx_test", commands: { run } }, "claude", {
+    id: 7,
+    login: "octocat",
+  });
+  const [, args] = run.mock.calls[0].arguments;
+  assert.match(args[1], /chmod g\+r "\$dir\/credentials\/github.env"/);
+  assert.doesNotMatch(args[1], /git clone|GH_TOKEN|fake-session/);
 });
 
 test("a denied GitHub grant cleans up only the newly created sandbox", async (t) => {
-  const { root, git } = repo(t);
-  git("remote", "add", "origin", "https://github.com/org/demo.git");
-  const path = process.env.PATH;
-  t.after(() => {
-    process.env.PATH = path;
-  });
-  writeFileSync(join(root, "ccp"), "#!/bin/sh\necho fake-session\n", {
-    mode: 0o700,
-  });
-  process.env.PATH = root + ":" + path;
-  const requests = [];
-  t.mock.method(globalThis, "fetch", async (url, options) => {
-    requests.push([
-      url,
-      JSON.parse(options.body),
-      options.headers.Authorization,
-    ]);
-    if (url.endsWith("/resolve-installation"))
-      return Response.json({ repository: "org/demo", installation_id: 7 });
-    return { status: 403, ok: false };
-  });
+  const ui = setupGitHub(t, [
+    Response.json({ user_info: { id: 7, login: "octocat" } }),
+    new Response(null, { status: 403 }),
+  ]);
   const log = [];
   const saved = {
     workspace: "demo",
@@ -282,60 +324,37 @@ test("a denied GitHub grant cleans up only the newly created sandbox", async (t)
       {},
       undefined,
       saved,
-      { root },
+      ui,
     ),
     /linked GitHub account/,
   );
+  const requests = globalThis.fetch.mock.calls.map(
+    ({ arguments: [url, options] }) => [
+      url,
+      options.body && JSON.parse(options.body),
+      options.headers.Authorization,
+    ],
+  );
   assert.deepEqual(requests, [
     [
-      "https://api.clusterbase.dev/api/v1/github/resolve-installation",
-      { repository: "org/demo", require_push: true },
+      "https://api.clusterbase.dev/api/v1/github/token-info",
+      undefined,
       "Bearer fake-session",
     ],
     [
       "https://api.clusterbase.dev/api/v1/sandboxes/sbx_new/credentials/github",
-      {
-        repository: "org/demo",
-        access: "write",
-      },
+      { mode: "personal", account_id: 7 },
       "Bearer fake-session",
     ],
   ]);
   assert.deepEqual(log, ["delete", "new-key"]);
 });
 
-test("read-only access never starts a billable sandbox", async (t) => {
-  const ui = setupGitHub(t, [
-    Response.json({ error: "installation_forbidden" }, { status: 403 }),
-  ]);
-  const answers = ["github", undefined, undefined];
-  const create = t.mock.fn();
-  const session = await selectTerminal(
-    { create },
-    "shell",
-    async (title, options, config) => {
-      if (title.startsWith("GitHub"))
-        assert.match(config.details[0], /push permission/);
-      return answers.shift();
-    },
-    {},
-    undefined,
-    { workspace: "demo", entries: async () => [] },
-    ui,
-  );
-  assert.equal(session, undefined);
-  assert.equal(create.mock.callCount(), 0);
-  assert.equal(
-    globalThis.fetch.mock.calls[0].arguments[1].body,
-    JSON.stringify({ repository: "org/demo", require_push: true }),
-  );
-});
-
 test("interrupted GitHub checkout resumes in a recovery shell without renewal", async (t) => {
   const entry = {
     action: "codex",
     key: "mine",
-    github: { repository: "org/demo", access: "write" },
+    github: { repository: "org/demo", id: 7, login: "octocat" },
   };
   const calls = t.mock.method(globalThis, "fetch", async () =>
     assert.fail("unexpected request"),
@@ -362,33 +381,22 @@ test("interrupted GitHub checkout resumes in a recovery shell without renewal", 
     { entries: async () => [entry] },
   );
   assert.deepEqual(session.terminal, ["/bin/sh", "/workspace"]);
-  assert.equal(session.skipRenewal, true);
-  await renewGitHub(session, new AbortController().signal);
   assert.equal(calls.mock.callCount(), 0);
 });
 
-test("denied renewal permits recovery with an existing or stopped terminal", async (t) => {
-  const { root } = repo(t);
-  const path = process.env.PATH;
-  t.after(() => {
-    process.env.PATH = path;
-  });
-  writeFileSync(join(root, "ccp"), "#!/bin/sh\necho fixture\n", {
-    mode: 0o700,
-  });
-  process.env.PATH = root;
-  const calls = t.mock.method(globalThis, "fetch", async () => ({
-    status: 403,
-    ok: false,
-  }));
+test("resume uses server refresh and leaves the checkout untouched", async (t) => {
+  const calls = t.mock.method(globalThis, "fetch", async () =>
+    assert.fail("unexpected request"),
+  );
   for (const attached of [true, false]) {
     const entry = {
       action: "shell",
       key: "mine",
       github: {
         repository: "org/demo",
-        repositoryId: "42",
-        access: "write",
+        ready: true,
+        id: 7,
+        login: "octocat",
       },
     };
     const box = {
@@ -400,7 +408,7 @@ test("denied renewal permits recovery with an existing or stopped terminal", asy
         start: async (_, opts) => opts.cwd,
       },
     };
-    const answers = ["mine", "resume", "recover"];
+    const answers = ["mine", "resume"];
     const session = await selectTerminal(
       { getByKey: async () => box },
       "sessions",
@@ -413,8 +421,6 @@ test("denied renewal permits recovery with an existing or stopped terminal", asy
       session.terminal,
       attached ? "existing" : "/workspace/project",
     );
-    assert.equal(session.skipRenewal, true);
-    await renewGitHub(session, new AbortController().signal);
   }
-  assert.equal(calls.mock.callCount(), 2);
+  assert.equal(calls.mock.callCount(), 0);
 });

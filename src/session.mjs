@@ -13,7 +13,9 @@ export function validateAction(action) {
 
 function startProgram(box, entry, size, share = false) {
   const cwd =
-    entry.source || entry.github ? "/workspace/project" : "/workspace";
+    entry.source || entry.github?.repository
+      ? "/workspace/project"
+      : "/workspace";
   if (entry.action === "shell")
     return box.terminals.start("/bin/sh", { ...size, args: ["-i"], cwd });
   return startAgent(box, entry.action, size, share, entry.settings, cwd);
@@ -94,12 +96,13 @@ export async function selectTerminal(
       await prepareHarness(box, action);
     }
     if (github) {
-      ui.progress?.("Cloning " + github.repository + "…");
-      entry.github = await prepareGitHub(
-        box,
-        { ...entry, github },
-        { initial: true },
+      ui.progress?.(
+        github.repository
+          ? "Cloning " + github.repository + "…"
+          : "Connecting GitHub…",
       );
+      await prepareGitHub(box, action, github);
+      entry.github = { ...github, ready: true };
       await saved.update(key, { github: entry.github });
     }
     if (files) {
@@ -217,10 +220,9 @@ async function pullChanges({ box, entry }, choose, saved, ui) {
 
 function title(entry) {
   const { github } = entry;
-  const name = github
-    ? github.repository +
-      (github.access === "write" ? " · read & write" : " · read only")
-    : entry.workspace;
+  const name =
+    (github?.repository || entry.workspace) +
+    (github?.login ? " · GitHub " + github.login : "");
   return (
     labels[entry.action] +
     " · " +
@@ -344,7 +346,7 @@ async function resume(client, choose, size, saved, ui, direct) {
       : box.initial.status;
     const incomplete =
       (entry.environment && !entry.environment.ready) ||
-      (entry.github && !entry.github.repositoryId);
+      (entry.github && !entry.github.ready);
     const operation = await choose(title(entry) + " · " + state, [
       {
         value: "resume",
@@ -394,41 +396,22 @@ async function resume(client, choose, size, saved, ui, direct) {
         ui.title?.(labels.shell);
         return {
           ...session,
-          skipRenewal: true,
           attached: Boolean(id),
           terminal: id
             ? await box.terminals.attach(id)
             : await startProgram(box, { action: "shell" }, size),
         };
       }
-      if (!id && !entry.github && entry.settings?.copy && !entry.source) {
+      if (
+        !id &&
+        !entry.github?.repository &&
+        entry.settings?.copy &&
+        !entry.source
+      ) {
         await choose("Workspace upload incomplete. Start a new Sandbox.", [
           { value: "back", label: "Back" },
         ]);
         continue;
-      }
-      if (entry.github) {
-        ui.progress?.("Renewing access to " + entry.github.repository + "…");
-        try {
-          await prepareGitHub(box, entry);
-        } catch {
-          const recover = await choose(
-            "GitHub access could not be renewed",
-            [
-              { value: "back", label: "Back" },
-              { value: "recover", label: "Continue without renewal" },
-            ],
-            {
-              initial: "back",
-              details: [
-                "Existing grants may still work until expiry.",
-                "Your files stay in the Sandbox. Resume later to retry.",
-              ],
-            },
-          );
-          if (recover !== "recover") continue;
-          session.skipRenewal = true;
-        }
       }
       await renewLogin(entry, saved, box, size);
       ui.title?.(labels[entry.action]);

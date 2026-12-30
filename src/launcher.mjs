@@ -78,7 +78,16 @@ export async function configure(action, choose, template, ui, defaults = {}) {
           ? "Local Codex login · saved in Sandbox"
           : "Local Claude Code login";
     const summary = [
-      ...(github ? [["GitHub", github.repository + " · Read & write"]] : []),
+      ...(github
+        ? [
+            ["GitHub", github.login + " · personal access"],
+            [
+              "Shared",
+              "Everyone in this Sandbox can use your GitHub permissions",
+            ],
+            ...(github.repository ? [["Clone", github.repository]] : []),
+          ]
+        : []),
       ...(agent
         ? [
             ...(offer ? [] : [["Login", login]]),
@@ -146,6 +155,17 @@ export async function configure(action, choose, template, ui, defaults = {}) {
                 },
               ]
             : []),
+          ...(!template && !environment
+            ? [
+                {
+                  value: "account",
+                  label: "GitHub account",
+                  hint: github
+                    ? github.login + " · disconnect"
+                    : "Off · use personal access",
+                },
+              ]
+            : []),
           ...(ui.root
             ? [
                 {
@@ -158,14 +178,20 @@ export async function configure(action, choose, template, ui, defaults = {}) {
                   ? [
                       {
                         value: "github",
-                        label: (github ? "● " : "○ ") + "Clone from GitHub",
-                        hint: github ? "Default branch" : repository,
+                        label:
+                          (github?.repository ? "● " : "○ ") +
+                          "Clone from GitHub",
+                        hint: github?.repository
+                          ? "Default branch"
+                          : repository + " · personal access",
                       },
                     ]
                   : []),
                 {
                   value: "empty",
-                  label: (copy || github ? "○ " : "● ") + "Start from scratch",
+                  label:
+                    (copy || github?.repository ? "○ " : "● ") +
+                    "Start from scratch",
                   hint: "No project files uploaded",
                 },
               ]
@@ -209,7 +235,6 @@ export async function configure(action, choose, template, ui, defaults = {}) {
       const next = await pickEnvironment(ui, choose, environment);
       if (next && github) {
         github = undefined;
-        copy = false;
       }
       environment = next;
       continue;
@@ -246,13 +271,16 @@ export async function configure(action, choose, template, ui, defaults = {}) {
         },
       );
       if (auth) settings.share = share = auth === "local";
-    } else if (choice === "github" && repository) {
-      if (!(await checkGitHub(repository, choose, ui))) continue;
-      github = { repository, access: "write" };
+    } else if (choice === "account" && !template && !environment) {
+      github = github ? undefined : await checkGitHub(choose, ui);
+    } else if (choice === "github" && repository && !environment) {
+      const account = github || (await checkGitHub(choose, ui));
+      if (!account) continue;
+      github = { ...account, repository };
       copy = false;
       files = undefined;
     } else if (choice === "tracked" || choice === "empty") {
-      github = undefined;
+      if (github) delete github.repository;
       copy = choice === "tracked";
       if (!copy) files = undefined;
     } else if (choice === "new" || choice === "review" || choice === "local") {
@@ -273,7 +301,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
         continue;
       }
       if (offer) settings.share = share = choice === "local";
-      if (ui.root && !github) settings.copy = copy;
+      if (ui.root && !github?.repository) settings.copy = copy;
       return { settings, share, files, github, environment };
     }
   }

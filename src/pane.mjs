@@ -1,6 +1,5 @@
 import { buildEnvironments } from "./environments.mjs";
 import { openDesktop } from "./desktop.mjs";
-import { renewGitHub } from "./github.mjs";
 import { screen } from "./screen.mjs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -87,13 +86,10 @@ async function run() {
         console.error("\r\n" + message),
       );
     }
-    const renewal = new AbortController();
-    void renewGitHub(session, renewal.signal);
     const { code, interrupted, detached } = await bridge(
       session.terminal,
       session.attached,
     ).finally(() => {
-      renewal.abort();
       stopViewer?.();
     });
     if (process.stdin.isTTY && !process.stdin.readableEnded && !interrupted) {
