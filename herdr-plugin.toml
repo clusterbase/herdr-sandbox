@@ -1,75 +1,75 @@
 id = "clusterbase.sandbox"
 name = "Clusterbase Sandbox"
-version = "0.11.0"
+version = "0.12.0"
 min_herdr_version = "0.9.5"
 description = "Open a remote shell or coding agent in a Clusterbase Sandbox and reconnect to live terminals."
 platforms = ["linux", "macos"]
 
 [[build]]
-command = ["npm", "ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"]
+command = ["sh", "src/check-ccp.sh"]
 
 [[actions]]
 id = "open"
 title = "Clusterbase: Open Sandbox"
 contexts = ["workspace", "pane"]
-command = ["node", "src/action.mjs"]
+command = ["sh", "src/action.sh"]
 
 [[actions]]
 id = "cluster"
 title = "Clusterbase: Cluster Build"
 contexts = ["workspace", "pane"]
-command = ["node", "src/action.mjs"]
+command = ["sh", "src/action.sh"]
 
 [[actions]]
 id = "codex"
 title = "Clusterbase: Codex"
 contexts = ["workspace", "pane"]
-command = ["node", "src/action.mjs"]
+command = ["sh", "src/action.sh"]
 
 [[actions]]
 id = "claude"
 title = "Clusterbase: Claude Code"
 contexts = ["workspace", "pane"]
-command = ["node", "src/action.mjs"]
+command = ["sh", "src/action.sh"]
 
 [[actions]]
 id = "opencode"
 title = "Clusterbase: OpenCode"
 contexts = ["workspace", "pane"]
-command = ["node", "src/action.mjs"]
+command = ["sh", "src/action.sh"]
 
 [[actions]]
 id = "grok"
 title = "Clusterbase: Grok Build"
 contexts = ["workspace", "pane"]
-command = ["node", "src/action.mjs"]
+command = ["sh", "src/action.sh"]
 
 [[actions]]
 id = "pi"
 title = "Clusterbase: Pi"
 contexts = ["workspace", "pane"]
-command = ["node", "src/action.mjs"]
+command = ["sh", "src/action.sh"]
 
 [[actions]]
 id = "amp"
 title = "Clusterbase: Amp"
 contexts = ["workspace", "pane"]
-command = ["node", "src/action.mjs"]
+command = ["sh", "src/action.sh"]
 
 [[actions]]
 id = "shell"
 title = "Clusterbase: Shell"
 contexts = ["workspace", "pane"]
-command = ["node", "src/action.mjs"]
+command = ["sh", "src/action.sh"]
 
 [[actions]]
 id = "sessions"
 title = "Clusterbase: Resume session"
 contexts = ["workspace", "pane"]
-command = ["node", "src/action.mjs"]
+command = ["sh", "src/action.sh"]
 
 [[panes]]
 id = "terminal"
 title = "Clusterbase Sandbox"
 placement = "zoomed"
-command = ["node", "src/pane.mjs"]
+command = ["ccp", "--context", "production", "sbx", "open", "--herdr-pane"]
