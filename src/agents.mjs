@@ -1,3 +1,4 @@
+import { harnesses } from "./harnesses.mjs";
 import { startClaudeCode } from "./adapters/claude-code.mjs";
 import { startInShell } from "./adapters/agent-shell.mjs";
 import { startCodex } from "./adapters/codex.mjs";
@@ -44,13 +45,11 @@ export async function startAgent(
       `${agent} is missing. Choose a Sandbox image with this CLI installed.`,
     );
   }
-  if (agent === "opencode")
-    return startInShell(box, options, "OpenCode", "opencode", ["--auto"]);
-  if (agent === "cluster")
-    return startInShell(box, options, "Cluster Build", "cluster", [
-      "--trust-workspace",
-      "--dangerously-skip-approvals",
-    ]);
+  const harness = harnesses[agent];
+  if (harness?.command) {
+    const [command, ...args] = harness.command;
+    return startInShell(box, options, harness.label, command, args);
+  }
   if (agent === "claude") return startClaudeCode(box, options, settings, share);
   if (agent === "codex") return startCodex(box, options, settings);
   throw new AgentSetupError("Unknown harness.");

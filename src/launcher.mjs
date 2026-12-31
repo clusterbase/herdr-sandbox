@@ -3,16 +3,16 @@ import { pickEnvironment } from "./environments.mjs";
 import { githubOrigin, snapshot, SyncError } from "./worktree.mjs";
 import { hasCodexLogin } from "./adapters/codex.mjs";
 import { hasClaudeLogin } from "./adapters/claude-code.mjs";
+import { harnesses } from "./harnesses.mjs";
 
 export const labels = {
   open: "Open Sandbox",
-  cluster: "Cluster Build",
-  codex: "Codex",
-  claude: "Claude Code",
-  opencode: "OpenCode",
-  shell: "Shell",
+  ...Object.fromEntries(
+    Object.entries(harnesses).map(([id, harness]) => [id, harness.label]),
+  ),
   sessions: "Resume session",
 };
+
 async function edit(field, settings, choose, ui) {
   if (field === "model") {
     const model = await ui.model(settings.model);
@@ -30,21 +30,17 @@ async function edit(field, settings, choose, ui) {
   }
 }
 
-const descriptions = {
-  codex: "OpenAI coding agent",
-  claude: "Anthropic coding agent",
-  opencode: "Choose a provider and model inside OpenCode",
-  cluster: "Choose a model inside Build",
-  shell: "Open an interactive terminal",
-  sessions: "Reconnect or manage saved sandboxes",
-};
-
 export function picker(choose, ui, values) {
-  const options = Object.entries(descriptions).map(([value, hint]) => ({
+  const options = Object.entries(harnesses).map(([value, { label, hint }]) => ({
     value,
-    label: labels[value],
+    label,
     hint,
   }));
+  options.push({
+    value: "sessions",
+    label: labels.sessions,
+    hint: "Reconnect or manage saved sandboxes",
+  });
   return choose("Clusterbase Sandbox  /  " + ui.workspace, options, {
     initial: values.last,
     harness: true,
@@ -55,6 +51,7 @@ export function picker(choose, ui, values) {
 export async function configure(action, choose, template, ui, defaults = {}) {
   const settings = { ...defaults };
   const agent = action !== "shell";
+  const harness = harnesses[action];
   const configurable = action === "codex" || action === "claude";
   const localAvailable =
     !template &&
@@ -71,9 +68,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
     const canShare = localAvailable && !environment?.recipe;
     let share = canShare && !!settings.share;
     const offer = canShare && settings.share === undefined;
-    let login = "Device sign-in";
-    if (action === "opencode") login = "Use /connect inside OpenCode";
-    if (action === "claude") login = "Sign in inside Sandbox";
+    let login = harness.login ?? "Device sign-in";
     if (offer) login = "Local login available";
     if (share)
       login =
@@ -96,9 +91,7 @@ export async function configure(action, choose, template, ui, defaults = {}) {
             ...(offer ? [] : [["Login", login]]),
             [
               "Permissions",
-              action === "opencode"
-                ? "Auto-approve unless explicitly denied"
-                : "Trust workspace · skip approvals",
+              harness.permissions ?? "Trust workspace · skip approvals",
             ],
           ]
         : []),

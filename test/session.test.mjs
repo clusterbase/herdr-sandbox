@@ -164,9 +164,11 @@ test("exit defaults to leaving the sandbox and deletion needs separate confirmat
   await finish(session, async () => answers.shift(), saved);
   assert.deepEqual(calls, ["delete"]);
 });
-for (const [action, label, login] of [
-  ["cluster", "Cluster Build", "Device sign-in"],
-  ["opencode", "OpenCode", "Use /connect inside OpenCode"],
+for (const [action, label, login, permissions] of [
+  ["cluster", "Cluster Build", "Device sign-in", "Trust workspace · skip approvals"],
+  ["grok", "Grok Build", "Sign in inside Grok Build", "Auto-approve tool calls"],
+  ["pi", "Pi", "Use /login inside Pi", "Trust project files for this run"],
+  ["opencode", "OpenCode", "Use /connect inside OpenCode", "Auto-approve unless explicitly denied"],
 ]) {
   test(`${label} uses its own model picker and guest login`, async (t) => {
     const { box, saved, client, run } = await fixture(t);
@@ -187,11 +189,7 @@ for (const [action, label, login] of [
           !options.some((o) => ["configure", "local"].includes(o.value)),
         );
         assert.deepEqual(config.launch.summary[0], ["Login", login]);
-        if (action === "opencode")
-          assert.deepEqual(config.launch.summary[1], [
-            "Permissions",
-            "Auto-approve unless explicitly denied",
-          ]);
+        assert.deepEqual(config.launch.summary[1], ["Permissions", permissions]);
         return "new";
       },
       {},
@@ -200,7 +198,7 @@ for (const [action, label, login] of [
       {},
     );
     assert.equal(result.entry.action, action);
-    assert.equal(result.terminal.args[3], action);
+    assert.ok(result.terminal.args.slice(3).includes(action));
     const attached = await run("sessions", result.entry.key, "resume");
     assert.equal(attached.attached, true);
     box.terminals.list = async () => [];

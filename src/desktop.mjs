@@ -19,6 +19,14 @@ const packages = {
     "99493c1b96d102faa5e3807c5f2e20f7f1dfc2e5915f0c03c37663adc308a5be",
     "package/bin/opencode",
   ],
+  grok: [
+    "https://storage.googleapis.com/grok-build-public-artifacts/cli/unified/agent-host-2.0.31-linux-x86_64",
+    "096dcc26c625c745dc045761b5ca3025c2c95b954f049af1de4b4af6ec6287fc",
+  ],
+  pi: [
+    "https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-linux-x64.tar.gz",
+    "993e539ef8b49a0b90e6ea2bf343521af1f340917e4bbeef66c30b71711a0966",
+  ],
   claude: [
     "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.358.tgz",
     "2da49c7c61ec87f27789f9f2e0cbd40b39a1dffa156f10df74c3e674cd83368a",
@@ -31,15 +39,21 @@ if ! command -v "$1" >/dev/null; then
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   cd "$work"
-  curl --proto '=https' --fail --silent --show-error --max-time 240 "$2" -o agent.tgz
-  printf '%s  agent.tgz\\n' "$3" | sha256sum -c -
-  if [ "$1" = cluster ]; then
+  curl --proto '=https' --location --fail --silent --show-error --max-time 240 "$2" -o download
+  printf '%s  download\\n' "$3" | sha256sum -c -
+  if [ "$1" = grok ]; then
+    install -m 755 download /usr/local/bin/grok
+  elif [ "$1" = pi ]; then
+    mkdir -p /opt
+    tar --no-same-owner -xzf download -C /opt pi
+    ln -s /opt/pi/pi /usr/local/bin/pi
+  elif [ "$1" = cluster ]; then
     mkdir -p /opt/cluster
-    tar --no-same-owner -xzf agent.tgz -C /opt/cluster
+    tar --no-same-owner -xzf download -C /opt/cluster
     ln -s /opt/cluster/cluster /usr/local/bin/cluster
     cluster config set auto_update_enabled false
   else
-    tar -xOzf agent.tgz "$4" > agent
+    tar -xOzf download "$4" > agent
     install -m 755 agent "/usr/local/bin/$1"
   fi
 fi

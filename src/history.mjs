@@ -8,6 +8,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { join, basename } from "node:path";
+import { harnesses } from "./harnesses.mjs";
 import { createHash, randomUUID } from "node:crypto";
 
 export function workspaceLabel(context) {
@@ -41,14 +42,7 @@ export async function history(root, org, workspace) {
       const checkoutId = key.digest("hex");
       const prefix = "prefs-" + checkoutId + "-";
       const values = {};
-      for (const name of [
-        "last",
-        "cluster",
-        "codex",
-        "claude",
-        "opencode",
-        "shell",
-      ]) {
+      for (const name of ["last", ...Object.keys(harnesses)]) {
         try {
           values[name] = JSON.parse(
             await readFile(join(dir, prefix + name), "utf8"),

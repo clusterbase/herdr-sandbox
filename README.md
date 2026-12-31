@@ -1,6 +1,6 @@
 # Clusterbase Sandbox for Herdr
 
-Run a shell, Cluster Build, Codex, Claude Code or OpenCode in a remote Clusterbase Sandbox. Detach from a pane and reconnect to the same process from Herdr.
+Run a shell, Cluster Build, Codex, Claude Code, OpenCode, Grok Build or Pi in a remote Clusterbase Sandbox. Detach from a pane and reconnect to the same process from Herdr.
 
 ## Install
 
@@ -23,11 +23,17 @@ Run one of these commands from your project directory, inside Herdr or in a stan
 | Codex | `ccp sbx open codex` |
 | Claude Code | `ccp sbx open claude` |
 | OpenCode | `ccp sbx open opencode` |
+| Grok Build | `ccp sbx open grok` |
+| Pi | `ccp sbx open pi` |
 | A shell | `ccp sbx open shell` |
 
 `sbx` is short for `sandbox`. Naming a harness skips the picker. You can still review files and sign-in options before starting.
 
-For **OpenCode**, select it in the picker if your CCP version does not list it in `ccp sbx open --help`. Inside Herdr you can also run `herdr plugin action invoke opencode --plugin clusterbase.sandbox`. Use `/connect` inside the sandbox to add a provider and `/models` to choose a model. The plugin does not import your local OpenCode credentials.
+If your installed CCP doesn't list a shortcut in `ccp sbx open --help`, choose the harness in the picker. These three agents use their own sign-in inside the Sandbox. The plugin leaves their local credentials on your machine.
+
+- **OpenCode** uses `/connect` to add a provider and `/models` to choose a model.
+- **Grok Build** shows a sign-in prompt on first launch. For device sign-in from the Sandbox shell, run `grok login --device-auth`.
+- **Pi** uses `/login` to connect a provider and `/model` to choose a model.
 
 For **Cluster Build**, run `ccp sbx open` and choose **Cluster Build**. You can also run `herdr plugin action invoke cluster --plugin clusterbase.sandbox` inside Herdr. Follow the device sign-in prompt on first launch. Build keeps its login inside the sandbox and handles model selection in its own UI. The plugin leaves your local Build credentials on your machine.
 
@@ -53,7 +59,7 @@ herdr config check && herdr server reload-config
 
 Press **Ctrl+B**, release both keys, then press **Shift+S**. If you changed your Herdr prefix to **Ctrl+A**, press **Ctrl+A**, release, then **Shift+S**.
 
-To skip the picker, replace `clusterbase.sandbox.open` in the block with `clusterbase.sandbox.cluster`, `clusterbase.sandbox.codex`, `clusterbase.sandbox.claude`, `clusterbase.sandbox.opencode` or `clusterbase.sandbox.shell`, then reload. Use `clusterbase.sandbox.sessions` for saved sessions.
+To skip the picker, replace `clusterbase.sandbox.open` in the block with `clusterbase.sandbox.cluster`, `clusterbase.sandbox.codex`, `clusterbase.sandbox.claude`, `clusterbase.sandbox.grok`, `clusterbase.sandbox.pi`, `clusterbase.sandbox.opencode` or `clusterbase.sandbox.shell`, then reload. Use `clusterbase.sandbox.sessions` for saved sessions.
 
 If the shortcut does nothing, run `herdr plugin action invoke open --plugin clusterbase.sandbox` in Herdr. If the picker opens, check your prefix and look for a conflicting shortcut. Otherwise, run `herdr plugin list` and check that `clusterbase.sandbox` is enabled.
 
@@ -67,13 +73,13 @@ The plugin asks CCP for your current organization and requests credentials on de
 
 Review the workspace and sign-in method before starting. Production runtime is billed per second. Default Sandboxes have no expiry and auto-pause after 15 idle minutes. An attached terminal counts as activity even when you aren't typing. Detach with **Ctrl+]** to let the idle timer start, or choose **Pause Sandbox** to pause immediately. Paused storage is billed separately.
 
-**Sandbox agents skip command approvals by default.** The launcher passes `--dangerously-bypass-approvals-and-sandbox` to Codex, `--trust-workspace --dangerously-skip-approvals` to Cluster Build and `--dangerously-skip-permissions` to Claude Code. OpenCode runs with `--auto`, which approves actions unless explicitly denied. This applies to new processes, including restarts. Attaching keeps the running process’s settings. Only launch trusted worktrees. Agents can execute commands and access guest credentials and network resources without asking. The guest directory is `/workspace/project` for copied files or `/workspace` for a fresh start. Project settings and hooks may run automatically. Sign-in, onboarding and Claude’s bypass-mode warning can still appear.
+**Sandbox agents skip command approvals by default.** The launcher passes `--dangerously-bypass-approvals-and-sandbox` to Codex, `--trust-workspace --dangerously-skip-approvals` to Cluster Build and `--dangerously-skip-permissions` to Claude Code. OpenCode runs with `--auto`, which approves actions unless explicitly denied. Grok Build runs with `--always-approve`. Pi runs with `--approve` to trust project files for this launch. This applies to new processes, including restarts. Attaching keeps the running process’s settings. Only launch trusted worktrees. Agents can execute commands and access guest credentials and network resources without asking. The guest directory is `/workspace/project` for copied files or `/workspace` for a fresh start. Project settings and hooks may run automatically. Sign-in, onboarding and Claude’s bypass-mode warning can still appear.
 
 Build trusts the workspace for the launched process. Codex and Claude Code store trust in the guest account’s configuration. Explicit existing trust decisions are preserved. Custom images need Python 3.11+ for automatic trust. The launcher does not change OpenCode workspace trust settings.
 
 Claude Code and its follow-up shell run as `cluster-codex` on the default image. A custom image starting as root must provide that user and group and `/usr/bin/setpriv`.
 
-Cluster Build, Codex, Claude Code and OpenCode use the shared `coding-agents` image. Shell uses `development`. The optional `CLUSTERBASE_SANDBOX_TEMPLATE` override selects a named template with a 24-hour deadline and requires the CLI to be installed there.
+All coding agents use the shared `coding-agents` image. Shell uses `development`. The optional `CLUSTERBASE_SANDBOX_TEMPLATE` override selects a named template with a 24-hour deadline and requires the CLI to be installed there.
 
 ## Choose an environment
 
@@ -85,7 +91,7 @@ Open **Environment** on the launch screen. The choice applies only to this new S
 
 Herdr uses the selected Build image with **Copy current worktree** or **Start from scratch**. It skips saved repositories and uses guest sign-in. Startup runs once after workspace setup, before the agent starts, with a ten-minute timeout. For copied files, set the script directory to `/workspace/project` in Build. If startup fails, use **Resume session → Open recovery shell** to inspect the machine or delete it. Custom builds expire after 24 hours.
 
-Desktop and saved images need access to `assets.cluster.app` for Build or the npm registry for Codex, Claude Code and OpenCode if the selected CLI is missing. Herdr verifies the downloaded Linux x64 archive before installing the CLI in the guest. The template override skips the environment picker.
+Desktop and saved images need access to `assets.cluster.app` for Build, the npm registry for Codex, Claude Code and OpenCode, `storage.googleapis.com` for Grok Build or GitHub release downloads for Pi if the selected CLI is missing. Herdr verifies the Linux x64 download checksum before installing the CLI in the guest. The template override skips the environment picker.
 
 ## Clone from GitHub
 
@@ -110,7 +116,7 @@ Clusterbase delivers and refreshes credentials independently of Herdr, including
 
 On the launch screen, select **Copy current worktree** (the default) or **Start from scratch** for an empty `/workspace`. The filled circle marks your choice. **Review upload** shows the tracked files before you start. Login is a separate choice. Outside Git, the Sandbox starts empty. The snapshot captures the saved contents of tracked files, including staged and unstaged edits, when you review or start. The guest starts in `/workspace/project` with a new Git history. Local remotes, untracked files, ignored paths, symlinks, submodules and common credential paths are excluded. Review the list for secrets in other tracked files. Git is required locally and in the guest. Limits are 256 MiB of tracked content and a 64 MiB compressed bundle.
 
-Exiting a coding agent drops you into an interactive shell in the same Sandbox and directory. Run `codex`, `claude`, `opencode` or `cluster` to start another agent. A borrowed Codex login stays available to subsequent Codex processes in the same Sandbox, including after pause and resume.
+Exiting a coding agent drops you into an interactive shell in the same Sandbox and directory. Run `codex`, `claude`, `opencode`, `grok`, `pi` or `cluster` to start another agent. A borrowed Codex login stays available to subsequent Codex processes in the same Sandbox, including after pause and resume.
 
 Type `exit` or press **Ctrl+D** at the empty shell prompt to open the Sandbox menu. **Ctrl+]** opens the same menu by detaching from the agent or shell without stopping it.
 
