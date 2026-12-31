@@ -41,7 +41,14 @@ export async function history(root, org, workspace) {
       const checkoutId = key.digest("hex");
       const prefix = "prefs-" + checkoutId + "-";
       const values = {};
-      for (const name of ["last", "cluster", "codex", "claude", "shell"]) {
+      for (const name of [
+        "last",
+        "cluster",
+        "codex",
+        "claude",
+        "opencode",
+        "shell",
+      ]) {
         try {
           values[name] = JSON.parse(
             await readFile(join(dir, prefix + name), "utf8"),

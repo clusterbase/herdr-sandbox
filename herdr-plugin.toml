@@ -33,6 +33,12 @@ contexts = ["workspace", "pane"]
 command = ["node", "src/action.mjs"]
 
 [[actions]]
+id = "opencode"
+title = "Clusterbase: OpenCode"
+contexts = ["workspace", "pane"]
+command = ["node", "src/action.mjs"]
+
+[[actions]]
 id = "shell"
 title = "Clusterbase: Shell"
 contexts = ["workspace", "pane"]

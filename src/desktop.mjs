@@ -14,6 +14,11 @@ const packages = {
     "237ce4730665925c4d49d870daf3a26605a24fdc60987abc939c47085ab44571",
     "package/vendor/x86_64-unknown-linux-musl/bin/codex",
   ],
+  opencode: [
+    "https://registry.npmjs.org/opencode-linux-x64-baseline/-/opencode-linux-x64-baseline-1.19.6.tgz",
+    "99493c1b96d102faa5e3807c5f2e20f7f1dfc2e5915f0c03c37663adc308a5be",
+    "package/bin/opencode",
+  ],
   claude: [
     "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.358.tgz",
     "2da49c7c61ec87f27789f9f2e0cbd40b39a1dffa156f10df74c3e674cd83368a",

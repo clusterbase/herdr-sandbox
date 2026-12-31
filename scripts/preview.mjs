@@ -40,7 +40,7 @@ if (action === "link") {
   const org = await resolveOrg(() => false);
   await consolePrompt(ui.choose, buildEnvironments(org).consoleUrl, false);
 } else if (action === "sessions") console.log("No saved sessions in preview.");
-else if (action && ["shell", "cluster", "codex", "claude"].includes(action)) {
+else if (action && Object.hasOwn(labels, action) && action !== "open") {
   const plan = await configure(
     action,
     ui.choose,

@@ -21,7 +21,7 @@ Run `npm run preview -- link` to test the Console link and clipboard forwarding 
 
 - [launcher.mjs](../src/launcher.mjs) collects launch choices. [screen.mjs](../src/screen.mjs) renders the picker and file review. [session.mjs](../src/session.mjs) handles creation, resume and exit actions.
 - [workspace-trust.mjs](../src/adapters/workspace-trust.mjs) prepares trust for the selected guest directory under the harness account. Verify the Claude project setting against the bundled CLI when refreshing the image.
-- [agents.mjs](../src/agents.mjs) checks CLI availability, launches Cluster Build through [the guest shell](../src/adapters/agent-shell.mjs), or dispatches to the [Codex](../src/adapters/codex.mjs) or [Claude Code](../src/adapters/claude-code.mjs) adapter.
+- [agents.mjs](../src/agents.mjs) checks CLI availability, launches Cluster Build and OpenCode through [the guest shell](../src/adapters/agent-shell.mjs), or dispatches to the [Codex](../src/adapters/codex.mjs) or [Claude Code](../src/adapters/claude-code.mjs) adapter.
 - [environments.mjs](../src/environments.mjs) lists and confirms recipes using the read-only client definition in [recipes.json](../src/recipes.json). The direct Sandbox SDK pins custom builds by ID. System images resolve at creation time. The Managed Agents session confirmation is specific to Build sessions.
 - [desktop.mjs](../src/desktop.mjs) manages CCP viewer lifetime and installs missing CLIs. Match the versions and digests in Infra's `scripts/templates/coding-agents.json` when updating these downloads.
 - [ccp.mjs](../src/ccp.mjs) resolves the organization and credentials. [history.mjs](../src/history.mjs) stores local launch records.
