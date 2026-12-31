@@ -9,6 +9,7 @@ export const labels = {
   cluster: "Cluster Build",
   codex: "Codex",
   claude: "Claude Code",
+  opencode: "OpenCode",
   shell: "Shell",
   sessions: "Resume session",
 };
@@ -32,6 +33,7 @@ async function edit(field, settings, choose, ui) {
 const descriptions = {
   codex: "OpenAI coding agent",
   claude: "Anthropic coding agent",
+  opencode: "Choose a provider and model inside OpenCode",
   cluster: "Choose a model inside Build",
   shell: "Open an interactive terminal",
   sessions: "Reconnect or manage saved sandboxes",
@@ -69,8 +71,9 @@ export async function configure(action, choose, template, ui, defaults = {}) {
     const canShare = localAvailable && !environment?.recipe;
     let share = canShare && !!settings.share;
     const offer = canShare && settings.share === undefined;
-    let login =
-      action !== "claude" ? "Device sign-in" : "Sign in inside Sandbox";
+    let login = "Device sign-in";
+    if (action === "opencode") login = "Use /connect inside OpenCode";
+    if (action === "claude") login = "Sign in inside Sandbox";
     if (offer) login = "Local login available";
     if (share)
       login =
@@ -91,7 +94,12 @@ export async function configure(action, choose, template, ui, defaults = {}) {
       ...(agent
         ? [
             ...(offer ? [] : [["Login", login]]),
-            ["Permissions", "Trust workspace · skip approvals"],
+            [
+              "Permissions",
+              action === "opencode"
+                ? "Auto-approve unless explicitly denied"
+                : "Trust workspace · skip approvals",
+            ],
           ]
         : []),
       ...(ui.root ? [] : [["Workspace", "Start from scratch · no upload"]]),

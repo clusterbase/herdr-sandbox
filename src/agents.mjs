@@ -44,6 +44,8 @@ export async function startAgent(
       `${agent} is missing. Choose a Sandbox image with this CLI installed.`,
     );
   }
+  if (agent === "opencode")
+    return startInShell(box, options, "OpenCode", "opencode", ["--auto"]);
   if (agent === "cluster")
     return startInShell(box, options, "Cluster Build", "cluster", [
       "--trust-workspace",

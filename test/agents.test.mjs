@@ -176,6 +176,17 @@ test("Cluster Build uses guest device login and returns to the sandbox shell", a
   assert.match(args[1], /exec \/bin\/sh -i/);
   assert.deepEqual(f.writes, []);
 });
+test("OpenCode starts directly without copying local credentials", async (t) => {
+  await fakeLogin(t);
+  const f = fixture();
+  await f.launch("opencode", ["new"]);
+  assert.deepEqual(f.creates, [{ system: "coding-agents" }]);
+  assert.equal(f.starts.length, 1);
+  const [command, { args }] = f.starts[0];
+  assert.equal(command, "/bin/sh");
+  assert.deepEqual(args.slice(2), ["OpenCode", "opencode", "--auto"]);
+  assert.deepEqual(f.writes, []);
+});
 test("Claude uses the shared image and its own login", async () => {
   const f = fixture();
   await f.launch("claude", ["new"]);
@@ -190,8 +201,8 @@ test("missing tools do not trigger installation", async () => {
   assert.deepEqual(f.starts, []);
 });
 
-test("a shared template with all three tools needs no installation or local credentials", async () => {
-  for (const agent of ["codex", "claude", "cluster"]) {
+test("a named template with the selected CLI needs no installation or local credentials", async () => {
+  for (const agent of ["codex", "claude", "opencode", "cluster"]) {
     const f = fixture();
     await f.launch(agent, ["new"], "team-agents");
     assert.deepEqual(f.creates, [{ name: "team-agents" }]);
@@ -228,10 +239,10 @@ test("Codex model and effort reach device and shared logins as arguments", async
 test("agent exit hands the same directory to a working shell until exit", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "herdr-agent-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  for (const agent of ["codex", "claude", "cluster"]) {
+  for (const agent of ["codex", "claude", "opencode", "cluster"]) {
     await writeFile(
       join(dir, agent),
-      '#!/bin/sh\nif [ "$1" = login ]; then echo "$@"; exit 0; fi\necho agent-finished\nexit 7\n',
+      '#!/bin/sh\nif [ "$1" = login ]; then echo "$@"; exit 0; fi\necho "updates=$OPENCODE_DISABLE_AUTOUPDATE"\necho agent-finished\nexit 7\n',
       { mode: 0o700 },
     );
     const f = fixture();
@@ -254,7 +265,10 @@ test("agent exit hands the same directory to a working shell until exit", async 
       /agent-finished[\s\S]*status 7[\s\S]*shell-ready/,
     );
     assert.ok(result.stdout.includes(dir));
-    if (agent === "cluster") {
+    if (agent === "opencode") {
+      assert.match(result.stdout, /updates=1/);
+      assert.doesNotMatch(result.stdout, /login /);
+    } else if (agent === "cluster") {
       assert.match(result.stdout, /login --device/);
     } else if (agent === "codex") {
       const config = await readFile(join(dir, ".codex", "config.toml"), "utf8");

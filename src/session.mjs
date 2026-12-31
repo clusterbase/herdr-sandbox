@@ -294,7 +294,7 @@ async function resume(client, choose, size, saved, ui, direct) {
     const entries = direct ? [direct] : await saved.entries();
     if (!entries.length) {
       await choose(
-        "No saved sessions here. Start Codex, Claude Code or Shell first.",
+        "No saved sessions here. Start a Sandbox first.",
         [{ value: "close", label: "Close" }],
       );
       return;

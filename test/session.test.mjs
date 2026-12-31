@@ -164,33 +164,50 @@ test("exit defaults to leaving the sandbox and deletion needs separate confirmat
   await finish(session, async () => answers.shift(), saved);
   assert.deepEqual(calls, ["delete"]);
 });
-test("Cluster Build uses its own model picker and guest login", async (t) => {
-  const { box, saved, client } = await fixture(t);
-  box.commands = { run: async () => ({ exitCode: 0 }) };
-  box.terminals.start = async (program, { args }) => ({ program, args });
-  const result = await selectTerminal(
-    client,
-    "open",
-    async (_, options, config) => {
-      if (config.harness) {
-        const build = options.find((o) => o.value === "cluster");
-        assert.equal(build.label, "Cluster Build");
-        assert.ok(options.every((o) => !("cells" in o)));
-        assert.equal(config.footer, "↑↓ Move   Enter Select   Esc Cancel");
-        return build.value;
-      }
-      assert.ok(!options.some((o) => ["configure", "local"].includes(o.value)));
-      assert.deepEqual(config.launch.summary[0], ["Login", "Device sign-in"]);
-      return "new";
-    },
-    {},
-    undefined,
-    saved,
-    {},
-  );
-  assert.equal(result.entry.action, "cluster");
-  assert.equal(result.terminal.args[3], "cluster");
-});
+for (const [action, label, login] of [
+  ["cluster", "Cluster Build", "Device sign-in"],
+  ["opencode", "OpenCode", "Use /connect inside OpenCode"],
+]) {
+  test(`${label} uses its own model picker and guest login`, async (t) => {
+    const { box, saved, client, run } = await fixture(t);
+    box.commands = { run: async () => ({ exitCode: 0 }) };
+    box.terminals.start = async (program, { args }) => ({ program, args });
+    const result = await selectTerminal(
+      client,
+      "open",
+      async (_, options, config) => {
+        if (config.harness) {
+          const option = options.find((o) => o.value === action);
+          assert.equal(option.label, label);
+          assert.ok(options.every((o) => !("cells" in o)));
+          assert.equal(config.footer, "↑↓ Move   Enter Select   Esc Cancel");
+          return option.value;
+        }
+        assert.ok(
+          !options.some((o) => ["configure", "local"].includes(o.value)),
+        );
+        assert.deepEqual(config.launch.summary[0], ["Login", login]);
+        if (action === "opencode")
+          assert.deepEqual(config.launch.summary[1], [
+            "Permissions",
+            "Auto-approve unless explicitly denied",
+          ]);
+        return "new";
+      },
+      {},
+      undefined,
+      saved,
+      {},
+    );
+    assert.equal(result.entry.action, action);
+    assert.equal(result.terminal.args[3], action);
+    const attached = await run("sessions", result.entry.key, "resume");
+    assert.equal(attached.attached, true);
+    box.terminals.list = async () => [];
+    const restarted = await run("sessions", result.entry.key, "resume");
+    assert.deepEqual(restarted.terminal, result.terminal);
+  });
+}
 test("harness picker labels the chosen agent and saves model and effort for resume", async (t) => {
   const { box, saved, client } = await fixture(t);
   const answers = [
