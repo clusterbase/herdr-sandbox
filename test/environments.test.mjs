@@ -225,7 +225,7 @@ test("a stale recipe fails before allocation and startup failure blocks the harn
   assert.deepEqual(g.log.slice(before), ["terminal"]);
 });
 test("desktop provisions only the chosen harness", async () => {
-  for (const action of ["codex", "claude", "opencode", "cluster", "shell"]) {
+  for (const action of ["codex", "claude", "opencode", "grok", "pi", "cluster", "shell"]) {
     const f = fixture();
     const s = await f.launch(action, "environment", "desktop", "new");
     assert.equal(s.entry.environment.desktop, true);
@@ -237,7 +237,9 @@ test("desktop provisions only the chosen harness", async () => {
     if (action === "shell") assert.equal(f.log[1], "terminal");
     else {
       assert.equal(f.log[1][1][3], action);
-      assert.match(f.log[1][1][1], /sha256sum -c/);
+      const script = f.log[1][1][1];
+      assert.match(script, /sha256sum -c/);
+      if (action === "pi") assert.match(script, /--location/);
     }
   }
 });

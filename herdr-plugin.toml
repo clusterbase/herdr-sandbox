@@ -1,6 +1,6 @@
 id = "clusterbase.sandbox"
 name = "Clusterbase Sandbox"
-version = "0.9.1"
+version = "0.10.0"
 min_herdr_version = "0.9.5"
 description = "Open a remote shell or coding agent in a Clusterbase Sandbox and reconnect to live terminals."
 platforms = ["linux", "macos"]
@@ -35,6 +35,18 @@ command = ["node", "src/action.mjs"]
 [[actions]]
 id = "opencode"
 title = "Clusterbase: OpenCode"
+contexts = ["workspace", "pane"]
+command = ["node", "src/action.mjs"]
+
+[[actions]]
+id = "grok"
+title = "Clusterbase: Grok Build"
+contexts = ["workspace", "pane"]
+command = ["node", "src/action.mjs"]
+
+[[actions]]
+id = "pi"
+title = "Clusterbase: Pi"
 contexts = ["workspace", "pane"]
 command = ["node", "src/action.mjs"]
 

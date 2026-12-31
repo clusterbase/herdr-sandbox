@@ -5,8 +5,6 @@ if [ "$1" = codex ]; then
   (codex login status >/dev/null 2>&1 || codex login --device-auth) && "$@"
 elif [ "$1" = cluster ]; then
   (test -s "$HOME/.cluster/auth.json" || cluster login --device) && "$@"
-elif [ "$1" = opencode ]; then
-  OPENCODE_DISABLE_AUTOUPDATE=1 "$@"
 else
   "$@"
 fi

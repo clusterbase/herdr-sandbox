@@ -176,17 +176,24 @@ test("Cluster Build uses guest device login and returns to the sandbox shell", a
   assert.match(args[1], /exec \/bin\/sh -i/);
   assert.deepEqual(f.writes, []);
 });
-test("OpenCode starts directly without copying local credentials", async (t) => {
-  await fakeLogin(t);
-  const f = fixture();
-  await f.launch("opencode", ["new"]);
-  assert.deepEqual(f.creates, [{ system: "coding-agents" }]);
-  assert.equal(f.starts.length, 1);
-  const [command, { args }] = f.starts[0];
-  assert.equal(command, "/bin/sh");
-  assert.deepEqual(args.slice(2), ["OpenCode", "opencode", "--auto"]);
-  assert.deepEqual(f.writes, []);
-});
+for (const [action, label, flag] of [
+  ["grok", "Grok Build", "--always-approve"],
+  ["pi", "Pi", "--approve"],
+  ["opencode", "OpenCode", "--auto"],
+]) {
+  test(`${label} starts directly without copying local credentials`, async (t) => {
+    await fakeLogin(t);
+    const f = fixture();
+    await f.launch(action, ["new"]);
+    assert.deepEqual(f.creates, [{ system: "coding-agents" }]);
+    assert.equal(f.starts.length, 1);
+    const [command, { args }] = f.starts[0];
+    assert.equal(command, "/bin/sh");
+    assert.equal(args[2], label);
+    assert.deepEqual(args.slice(-2), [action, flag]);
+    assert.deepEqual(f.writes, []);
+  });
+}
 test("Claude uses the shared image and its own login", async () => {
   const f = fixture();
   await f.launch("claude", ["new"]);
@@ -202,7 +209,7 @@ test("missing tools do not trigger installation", async () => {
 });
 
 test("a named template with the selected CLI needs no installation or local credentials", async () => {
-  for (const agent of ["codex", "claude", "opencode", "cluster"]) {
+  for (const agent of ["codex", "claude", "opencode", "grok", "pi", "cluster"]) {
     const f = fixture();
     await f.launch(agent, ["new"], "team-agents");
     assert.deepEqual(f.creates, [{ name: "team-agents" }]);
@@ -239,10 +246,15 @@ test("Codex model and effort reach device and shared logins as arguments", async
 test("agent exit hands the same directory to a working shell until exit", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "herdr-agent-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  for (const agent of ["codex", "claude", "opencode", "cluster"]) {
+  const checks = {
+    grok: "GROK_DISABLE_AUTOUPDATER",
+    opencode: "OPENCODE_DISABLE_AUTOUPDATE",
+    pi: "PI_SKIP_VERSION_CHECK",
+  };
+  for (const agent of ["codex", "claude", "cluster", ...Object.keys(checks)]) {
     await writeFile(
       join(dir, agent),
-      '#!/bin/sh\nif [ "$1" = login ]; then echo "$@"; exit 0; fi\necho "updates=$OPENCODE_DISABLE_AUTOUPDATE"\necho agent-finished\nexit 7\n',
+      '#!/bin/sh\nif [ "$1" = login ]; then echo "$@"; exit 0; fi\nenv | grep -E "^(GROK_|OPENCODE_|PI_)"\necho agent-finished\nexit 7\n',
       { mode: 0o700 },
     );
     const f = fixture();
@@ -255,7 +267,7 @@ test("agent exit hands the same directory to a working shell until exit", async 
     const result = spawnSync(program, localArgs, {
       cwd: dir,
       env: { HOME: dir, PATH: dir + ":/usr/bin:/bin" },
-      input: "echo shell-ready\npwd\nexit 0\n",
+      input: "echo shell-ready\nenv | grep -E '^(GROK_|OPENCODE_|PI_)'\npwd\nexit 0\n",
       encoding: "utf8",
       timeout: 5000,
     });
@@ -265,8 +277,9 @@ test("agent exit hands the same directory to a working shell until exit", async 
       /agent-finished[\s\S]*status 7[\s\S]*shell-ready/,
     );
     assert.ok(result.stdout.includes(dir));
-    if (agent === "opencode") {
-      assert.match(result.stdout, /updates=1/);
+    if (checks[agent]) {
+      assert.ok(result.stdout.split("\n").includes(checks[agent] + "=1"));
+      assert.ok(!result.stdout.split("shell-ready")[1].includes(checks[agent]));
       assert.doesNotMatch(result.stdout, /login /);
     } else if (agent === "cluster") {
       assert.match(result.stdout, /login --device/);
