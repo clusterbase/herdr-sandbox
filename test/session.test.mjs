@@ -167,6 +167,7 @@ test("exit defaults to leaving the sandbox and deletion needs separate confirmat
 for (const [action, label, login, permissions] of [
   ["cluster", "Cluster Build", "Device sign-in", "Trust workspace · skip approvals"],
   ["grok", "Grok Build", "Sign in inside Grok Build", "Auto-approve tool calls"],
+  ["amp", "Amp", "Sign in inside Amp", "Auto-approve commands"],
   ["pi", "Pi", "Use /login inside Pi", "Trust project files for this run"],
   ["opencode", "OpenCode", "Use /connect inside OpenCode", "Auto-approve unless explicitly denied"],
 ]) {

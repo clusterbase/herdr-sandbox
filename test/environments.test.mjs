@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import grpc from "@grpc/grpc-js";
 import { selectTerminal } from "../src/session.mjs";
+import { harnesses } from "../src/harnesses.mjs";
 import {
   Recipes,
   buildEnvironments,
@@ -225,7 +226,7 @@ test("a stale recipe fails before allocation and startup failure blocks the harn
   assert.deepEqual(g.log.slice(before), ["terminal"]);
 });
 test("desktop provisions only the chosen harness", async () => {
-  for (const action of ["codex", "claude", "opencode", "grok", "pi", "cluster", "shell"]) {
+  for (const action of Object.keys(harnesses)) {
     const f = fixture();
     const s = await f.launch(action, "environment", "desktop", "new");
     assert.equal(s.entry.environment.desktop, true);

@@ -5,6 +5,7 @@ import { mkdtemp, rm, writeFile, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { selectTerminal } from "../src/session.mjs";
+import { harnesses } from "../src/harnesses.mjs";
 
 const size = { rows: 24, cols: 80 };
 const output = (s) => ({ type: "output", data: Buffer.from(s) });
@@ -178,6 +179,7 @@ test("Cluster Build uses guest device login and returns to the sandbox shell", a
 });
 for (const [action, label, flag] of [
   ["grok", "Grok Build", "--always-approve"],
+  ["amp", "Amp", "--dangerously-allow-all"],
   ["pi", "Pi", "--approve"],
   ["opencode", "OpenCode", "--auto"],
 ]) {
@@ -209,7 +211,8 @@ test("missing tools do not trigger installation", async () => {
 });
 
 test("a named template with the selected CLI needs no installation or local credentials", async () => {
-  for (const agent of ["codex", "claude", "opencode", "grok", "pi", "cluster"]) {
+  for (const agent of Object.keys(harnesses)) {
+    if (agent === "shell") continue;
     const f = fixture();
     await f.launch(agent, ["new"], "team-agents");
     assert.deepEqual(f.creates, [{ name: "team-agents" }]);
@@ -247,6 +250,7 @@ test("agent exit hands the same directory to a working shell until exit", async 
   const dir = await mkdtemp(join(tmpdir(), "herdr-agent-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const checks = {
+    amp: "AMP_SKIP_UPDATE_CHECK",
     grok: "GROK_DISABLE_AUTOUPDATER",
     opencode: "OPENCODE_DISABLE_AUTOUPDATE",
     pi: "PI_SKIP_VERSION_CHECK",
@@ -254,7 +258,7 @@ test("agent exit hands the same directory to a working shell until exit", async 
   for (const agent of ["codex", "claude", "cluster", ...Object.keys(checks)]) {
     await writeFile(
       join(dir, agent),
-      '#!/bin/sh\nif [ "$1" = login ]; then echo "$@"; exit 0; fi\nenv | grep -E "^(GROK_|OPENCODE_|PI_)"\necho agent-finished\nexit 7\n',
+      '#!/bin/sh\nif [ "$1" = login ]; then echo "$@"; exit 0; fi\nenv | grep -E "^(AMP_|GROK_|OPENCODE_|PI_)"\necho agent-finished\nexit 7\n',
       { mode: 0o700 },
     );
     const f = fixture();
@@ -267,7 +271,7 @@ test("agent exit hands the same directory to a working shell until exit", async 
     const result = spawnSync(program, localArgs, {
       cwd: dir,
       env: { HOME: dir, PATH: dir + ":/usr/bin:/bin" },
-      input: "echo shell-ready\nenv | grep -E '^(GROK_|OPENCODE_|PI_)'\npwd\nexit 0\n",
+      input: "echo shell-ready\nenv | grep -E '^(AMP_|GROK_|OPENCODE_|PI_)'\npwd\nexit 0\n",
       encoding: "utf8",
       timeout: 5000,
     });
