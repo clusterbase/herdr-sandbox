@@ -27,6 +27,13 @@ export const harnesses = {
     permissions: "Trust project files for this run",
     command: ["env", "PI_SKIP_VERSION_CHECK=1", "pi", "--approve"],
   },
+  amp: {
+    label: "Amp",
+    hint: "Choose a mode inside Amp",
+    login: "Sign in inside Amp",
+    permissions: "Auto-approve commands",
+    command: ["env", "AMP_SKIP_UPDATE_CHECK=1", "amp", "--dangerously-allow-all"],
+  },
   cluster: {
     label: "Cluster Build",
     hint: "Choose a model inside Build",

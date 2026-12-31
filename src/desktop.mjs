@@ -27,6 +27,10 @@ const packages = {
     "https://github.com/earendil-works/pi/releases/download/v1.12.0/pi-linux-x64.tar.gz",
     "993e539ef8b49a0b90e6ea2bf343521af1f340917e4bbeef66c30b71711a0966",
   ],
+  amp: [
+    "https://static.ampcode.com/cli/0.0.1798732842-gfcbaad/amp-linux-x64",
+    "c515730ced0045de330edff6d1afea8e543a32b0c9bc6725f05057f154ebba5c",
+  ],
   claude: [
     "https://registry.npmjs.org/@anthropic-ai/claude-code-linux-x64/-/claude-code-linux-x64-2.1.358.tgz",
     "2da49c7c61ec87f27789f9f2e0cbd40b39a1dffa156f10df74c3e674cd83368a",
@@ -41,8 +45,8 @@ if ! command -v "$1" >/dev/null; then
   cd "$work"
   curl --proto '=https' --location --fail --silent --show-error --max-time 240 "$2" -o download
   printf '%s  download\\n' "$3" | sha256sum -c -
-  if [ "$1" = grok ]; then
-    install -m 755 download /usr/local/bin/grok
+  if [ "$1" = grok ] || [ "$1" = amp ]; then
+    install -m 755 download "/usr/local/bin/$1"
   elif [ "$1" = pi ]; then
     mkdir -p /opt
     tar --no-same-owner -xzf download -C /opt pi
